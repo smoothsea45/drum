@@ -10,7 +10,7 @@ export class Score {
   layout(w, h, dpr) {
     this.w = w; this.h = h; this.dpr = dpr;
     this.cv.width = w * dpr; this.cv.height = h * dpr; this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
-    this.g = h / 12.4; this.top = this.g * 4.5; this.x0 = this.g * 4.6; this.bw = (w - this.x0 - 6) / 2;
+    this.g = h / 9.7; this.top = this.g * 3.45; this.x0 = this.g * 4.3; this.bw = (w - this.x0 - 6) / 2;
   }
   set(notes) { this.cache.clear(); this.by = new Map(); for (const n of notes) { const b = Math.floor(n.pos / BAR); if (!this.by.has(b)) this.by.set(b, []); this.by.get(b).push(n); } }
   read(b) { if (!this.cache.has(b)) this.cache.set(b, engrave(this.by.get(b) || [])); return this.cache.get(b); }
@@ -34,8 +34,8 @@ export class Score {
   }
   bar(b, slot) {
     const { c, g, top } = this, m = this.read(b), half = g * .59;
-    const y = v => top + v * g, up = top - g * 3.5, down = top + g * 6.7;
-    c.fillStyle = '#a2977f'; c.font = `700 ${Math.round(g * 1.05)}px sans-serif`; c.fillText(b + 1, this.x0 + slot * this.bw + 3, top - g * 3);
+    const y = v => top + v * g, up = top - g * 2.85, down = top + g * 5.5;
+    c.fillStyle = '#a2977f'; c.font = `700 ${Math.round(g * 1.05)}px sans-serif`; c.fillText(b + 1, this.x0 + slot * this.bw + 3, g * 1.2);
     for (const r of m.rests) {
       if (r.len === BAR) { this.glyph('rw', this.xOf(slot, BAR / 2) - half, y(1), PALE); continue; }
       this.glyph(r.len >= 8 ? 'rq' : r.len >= 4 ? 'r8' : r.len >= 2 ? 'r16' : 'r32', this.xOf(slot, r.p) - half, y(2), PALE);

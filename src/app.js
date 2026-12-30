@@ -11,7 +11,7 @@ const $ = id => document.getElementById(id);
 const stage = $('stage'), fx = $('fx'), g2 = fx.getContext('2d');
 const css = getComputedStyle(document.documentElement);
 const COL = Object.fromEntries(Object.keys(PADS).map(k => [k, css.getPropertyValue('--' + k).trim()]));
-const SPEEDS = [.6, .75, .9, 1];
+const SPEEDS = [.6, .75, .9, 1], PAUSE = 42;
 const snd = new Sound(), kit = new Kit($('kit')), score = new Score($('score'), COL);
 let state = 'empty', song = null, P = null, view = {}, sparks = [], paint = 0;
 
@@ -22,21 +22,17 @@ function layout() {
   stage.classList.toggle('rot', rot);
   stage.style.setProperty('--W', W + 'px');
   Object.assign(stage.style, { width: W + 'px', height: H + 'px', transform: rot ? `translate(${vw}px,0) rotate(90deg)` : 'none' });
-  const s = getComputedStyle(probe), px = k => parseFloat(s[k]) || 0;
-  const l = Math.max(px('paddingLeft'), 12), r = Math.max(px('paddingRight'), 12), t = px('paddingTop'), b = px('paddingBottom');
-  const live = state === 'play' || state === 'pause' || state === 'end', ph = Math.max(92, Math.min(122, H * .285)), top = t + (live ? 36 : 6), foot = t + 36 + ph;
-  Object.assign($('bar').style, { left: l + 'px', right: r + 'px', top: t + 5 + 'px' });
-  Object.assign($('paper').style, { left: l + 'px', right: r + 'px', top: top + 'px', height: foot - top + 'px' });
-  const ky = foot + 5, kh = H - ky - b * .4;
-  kit.layout(l, ky, W - l - r, kh);
-  const half = Math.min((W - l - r) / 2, 418 * kit.s), cx = l + (W - l - r) / 2;
-  Object.assign($('rug').style, { left: cx - half + 'px', width: half * 2 + 'px', top: ky + 2 + 'px', height: kh + 60 + 'px' });
+  const s = getComputedStyle(probe), px = k => parseFloat(s[k]) || 0, l = px('paddingLeft'), r = px('paddingRight'), t = px('paddingTop'), b = px('paddingBottom');
+  // 악보는 읽힐 만큼만, 나머지는 모두 북에 준다. 멈춤·결과 창은 북 위에 잠깐 덮인다
+  const strip = Math.round(Math.max(66, Math.min(98, H * .215))), ky = t + strip + 6;
+  Object.assign($('paper').style, { left: l + 4 + 'px', right: r + 4 + 'px', top: t + 3 + 'px', height: state === 'play' ? strip + 'px' : '' });
+  kit.layout(l * .5, ky, W - (l + r) * .5, H - ky - b * .3);
   const k = kit.at.kick;
-  Object.assign($('band').style, { left: k.x + 'px', top: k.y - k.r * .8 + 'px' });
-  $('note').style.top = foot + 14 + 'px';
+  Object.assign($('band').style, { left: k.x + 'px', top: k.y - k.r * .84 + 'px' });
+  $('note').style.top = ky + 10 + 'px';
   const dpr = Math.min(2, devicePixelRatio || 1);
   fx.width = W * dpr; fx.height = H * dpr; fx.style.width = W + 'px'; fx.style.height = H + 'px';
-  score.layout(W - l - r, ph, dpr);
+  score.layout(W - l - r - 8 - PAUSE, strip, dpr);
   view = { rot, vw, W, H, dpr }; if (P) P.key = '';
 }
 const toStage = e => view.rot ? [e.clientY, view.vw - e.clientX] : [e.clientX, e.clientY];
@@ -46,7 +42,7 @@ function go(s) {
   state = s;
   stage.classList.toggle('on', s === 'play');
   $('empty').hidden = s !== 'empty'; $('menu').hidden = s !== 'menu'; $('stop').hidden = s !== 'pause'; $('end').hidden = s !== 'end';
-  $('bar').hidden = s === 'empty' || s === 'menu';
+  $('pause').hidden = s !== 'play'; $('parts').hidden = s !== 'play' && s !== 'pause';
   $('score').hidden = $('cur').hidden = s !== 'play';
   if (s !== 'play') { $('combo').textContent = ''; $('say').textContent = ''; }
   layout();
@@ -57,7 +53,6 @@ function tell(text, ms = 2600) { $('note').textContent = text; $('note').classLi
 /* ---------- 치기 ---------- */
 function strike(pad, perf) {
   snd.wake();
-  if (pad === 'pedal') { snd.hit('pedal'); kit.bump(pad); return; }
   const now = P && state === 'play' ? real(perf) : 0;
   snd.hit(pad === 'hat' && now && nearOpen(now) ? 'open' : pad);
   kit.bump(pad);
@@ -160,7 +155,7 @@ function frame() {
     const key = bar + ':' + on;
     if (P.key !== key) { P.key = key; score.draw(on ? [bar + 1, bar] : [bar, bar + 1], on, bars); }
     const wait = P.base - now;
-    $('cur').style.transform = `translateX(${score.xOf(on, Math.max(0, pos - bar * BAR))}px)`;
+    $('cur').style.transform = `translateX(${PAUSE + score.xOf(on, Math.max(0, pos - bar * BAR))}px)`;
     if (wait > 0) { const n = Math.ceil(wait / P.beat); if (n <= 4 && P.count !== n) { P.count = n; $('combo').textContent = n; } } else if (P.count) { P.count = 0; $('combo').textContent = ''; }
     parts(pos);
     if (opt.guide) guide(now);
@@ -174,16 +169,21 @@ function frame() {
   g2.globalAlpha = 1;
 }
 const ring = (c, k) => { g2.beginPath(); g2.arc(c.x, c.y, c.r * k, 0, 7); g2.stroke(); };
-// 칠 북으로 좁혀 드는 고리: 북 가장자리에 닿을 때 친다
+// 칠 북에 원이 차오른다: 북 테두리에 닿을 때 친다
 function guide(now) {
   const lead = Math.max(.42, Math.min(.9, P.beat * 1.5)), seen = {};
   for (let i = P.judge.i; i < P.judge.notes.length; i++) {
     const n = P.judge.notes[i], u = (n.t - now) / lead;
     if (u > 1) break;
     if (n.res || u < -.25 || (seen[n.pad] = (seen[n.pad] || 0) + 1) > 2) continue;
-    const c = kit.at[n.pad], a = u < 0 ? 1 + u * 4 : (1 - u) ** 1.2;
-    g2.globalAlpha = a * .9; g2.strokeStyle = '#2b1d10'; g2.lineWidth = 7; ring(c, 1.01 + Math.max(0, u) * .5);
-    g2.strokeStyle = '#fff1a8'; g2.lineWidth = 4; ring(c, 1.01 + Math.max(0, u) * .5); paint = 1;
+    const c = kit.at[n.pad], k = u > 0 ? 1 - u * .82 : 1, a = u < 0 ? 1 + u * 4 : Math.min(1, (1 - u) * 1.7);
+    g2.save();
+    for (const p of c.over) g2.clip(p, 'evenodd');
+    g2.fillStyle = g2.strokeStyle = COL[n.pad];
+    g2.globalAlpha = a * .3; g2.beginPath(); g2.arc(c.x, c.y, c.r * k, 0, 7); g2.fill();
+    g2.globalAlpha = a; g2.lineWidth = 9; g2.strokeStyle = '#fff'; ring(c, k - 4 / c.r);
+    g2.lineWidth = 5; g2.strokeStyle = COL[n.pad]; ring(c, k - 4 / c.r);
+    g2.restore(); paint = 1;
   }
 }
 function parts(pos) {
@@ -228,16 +228,31 @@ async function take(bytes, fresh) {
 }
 $('pick').onclick = $('swap').onclick = () => { snd.wake(); $('file').click(); };
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) take(new Uint8Array(await f.arrayBuffer()), true); };
+
+/* ---------- 전체화면 ---------- */
+const root = document.documentElement, touch = matchMedia('(pointer:coarse)').matches;
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || navigator.standalone || matchMedia('(display-mode:fullscreen),(display-mode:standalone)').matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function full() {
+  if (isFull()) return true;
+  const ask = root.requestFullscreen || root.webkitRequestFullscreen;
+  // 어떤 앱 속 화면은 부탁을 받고도 답이 없다
+  try { await Promise.race([ask.call(root, { navigationUI: 'hide' }), wait(900)]); } catch { return false; }
+  try { await Promise.race([screen.orientation.lock('landscape'), wait(600)]); } catch { /* 못 눕히는 폰은 화면을 돌려 그린다 */ }
+  return isFull();
+}
+for (const b of document.querySelectorAll('.full')) b.onclick = async () => {
+  if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  if (!await full()) tell(/iPhone|iPod/.test(navigator.userAgent) ? "아이폰은 '홈 화면에 추가'로 열어야 전체화면이 됩니다" : '여기서는 전체화면이 안 됩니다. 크롬으로 열어 주세요', 4500);
+};
 async function start() {
   snd.wake();
-  if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) {
-    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* 안 되는 폰은 그대로 */ }
-  }
+  if (touch) await full();
   begin(0);
 }
 $('start').onclick = $('retry').onclick = $('again').onclick = start;
 $('pause').onclick = () => state === 'pause' ? resume() : pause();
-$('resume').onclick = () => { snd.wake(); resume(); };
+$('resume').onclick = async () => { snd.wake(); if (touch) await full(); resume(); };
 $('quit').onclick = $('home').onclick = () => { P?.halt?.(); P = null; menu(); go('menu'); };
 $('next').onclick = () => { if (opt.level < 3) opt.level++; else opt.speed = Math.min(3, opt.speed + 1); save(); start(); };
 $('vSong').oninput = e => { opt.song = +e.target.value; snd.song.gain.value = opt.song / 100; save(); };

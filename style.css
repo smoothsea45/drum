@@ -8,9 +8,9 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;--l:env(safe-area-inset-left);--r:env(safe-area-inset-right);--t:env(safe-area-inset-top);--b:env(safe-area-inset-bottom)}
 #stage.rot{--l:env(safe-area-inset-top);--r:env(safe-area-inset-bottom);--t:env(safe-area-inset-right);--b:env(safe-area-inset-left)}
 #probe{position:absolute;visibility:hidden;padding:var(--t) var(--r) var(--b) var(--l)}
-#rug{position:absolute;border-radius:26px;background:#5a3238;box-shadow:inset 0 0 0 7px #6d4143,inset 0 0 0 10px #d2b483,inset 0 0 0 13px #5a3238,inset 0 0 0 15px #a77f5c}
+#rug{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 60%,#6b3c43,#4a282e 75%)}
 #fx{position:absolute;left:0;top:0;pointer-events:none}
-#kit{position:absolute;touch-action:none}
+#kit{position:absolute;inset:0;touch-action:none}
 
 /* 북 */
 .p{position:absolute;border-radius:50%;left:calc(var(--x) - var(--r1));top:calc(var(--y) - var(--r1));width:calc(var(--r1)*2);height:calc(var(--r1)*2);display:grid;place-items:center;font-weight:800;font-size:13px;pointer-events:none;will-change:transform}
@@ -26,24 +26,28 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 .cym span{color:#2d1f06;transform:translateY(calc(var(--r1)*.55));background:#fbe9b8d9;padding:0 6px;border-radius:7px;line-height:18px}
 .kick span{transform:translateY(calc(var(--r1)*-.68))}
 #stage.on .kick span{opacity:0}
-.ped{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);border-radius:9px;background:linear-gradient(#a9adb5,#6c7079);box-shadow:0 4px 9px #0008,inset 0 0 0 2px #0003;display:grid;place-items:center;font-size:11px;font-weight:700;color:#23252a;pointer-events:none}
 #band{position:absolute;text-align:center;pointer-events:none;color:#3a352c;transform:translate(-50%,0);display:grid;justify-items:center}
 #combo{font-size:30px;line-height:32px;font-weight:900;font-variant-numeric:tabular-nums}
 #say{font-style:normal;font-weight:800;font-size:15px;line-height:18px;min-height:18px}
 
-/* 위쪽: 구간 띠와 악보 종이 */
-#bar{position:absolute;display:flex;gap:5px;height:26px;font-size:12px;font-weight:700}
-#pause{width:40px;border-radius:5px;background:#f6e7bd;display:flex;gap:4px;align-items:center;justify-content:center}
-#pause i{width:4px;height:12px;background:#3a342b;border-radius:1px}
-#parts{flex:1;display:flex;gap:4px}
-#parts button{flex:var(--n) 1 0;letter-spacing:-.03em;border-radius:5px;background:#4a4e57;color:#c9ccd3;position:relative;overflow:hidden;padding:0;min-width:0;white-space:nowrap;font-size:12px;font-weight:700}
-#parts button i{position:absolute;left:0;top:0;bottom:0;width:100%;transform:scaleX(var(--p,0));transform-origin:0 0;background:#6f8f5e}
-#parts button b{position:relative}
-#parts .now{box-shadow:inset 0 0 0 2px #f6e7bd;color:#fff}
-#paper{position:absolute;border-radius:8px;background:var(--paper);box-shadow:0 3px 8px #0006;overflow:hidden;color:var(--ink)}
-#score{position:absolute;left:0;top:0}
+/* 위쪽: 치는 동안은 악보 한 줄, 나머지 때는 창 */
+#paper{position:absolute;border-radius:7px;background:var(--paper);box-shadow:0 3px 10px #0008;overflow:hidden;color:var(--ink)}
+#paper section{display:flex;align-items:center;gap:14px;padding:11px 12px}
+#stage.on #paper{pointer-events:none}
+#score{position:absolute;left:42px;top:0}
 #cur{position:absolute;left:0;top:0;bottom:0;width:22px;margin-left:-3px;background:linear-gradient(90deg,#c07f00 2px,#ffd34d88 2px,#ffd34d22);will-change:transform}
-#paper section{position:absolute;inset:0;display:flex;align-items:center;gap:16px;padding:8px 14px}
+#pause{position:absolute;left:0;top:0;bottom:0;width:42px;background:#eadcb8;display:flex;gap:4px;align-items:center;justify-content:center;pointer-events:auto;z-index:1}
+#pause i{width:5px;height:16px;background:#3a342b;border-radius:1px}
+#parts{display:flex;gap:4px;padding:10px 12px 0}
+#parts button{flex:var(--n) 1 0;letter-spacing:-.03em;height:36px;border-radius:6px;background:#8b8474;color:#fff;position:relative;overflow:hidden;padding:0;min-width:0;white-space:nowrap;font-size:13px;font-weight:700}
+#parts button i{position:absolute;left:0;top:0;bottom:0;width:100%;transform:scaleX(var(--p,0));transform-origin:0 0;background:#5f8350}
+#parts button b{position:relative}
+#parts .now{box-shadow:0 0 0 2px #c43d3f}
+#stage.on #parts{position:absolute;left:46px;right:4px;bottom:0;padding:0;gap:2px}
+#stage.on #parts button{height:4px;border-radius:0;font-size:0;background:#d8ccb0;box-shadow:none}
+.full{width:46px;height:52px;border-radius:10px;background:#e6dcc5;display:grid;place-items:center;flex:none;padding:0!important}
+.full svg{width:22px;height:22px;fill:none;stroke:#3a342b;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#empty .full{margin-left:auto}
 #paper h1{font-size:26px;font-weight:900;letter-spacing:-.02em}
 #paper h2{font-size:19px;font-weight:900;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #paper p{font-size:13px;color:#6b6250;line-height:1.45}

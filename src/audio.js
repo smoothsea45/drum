@@ -1,9 +1,9 @@
 // 소리: 북 표본, 곡 틀기(빠르기), 귀에 들리는 시각
 import { Stretch } from './stretch.mjs';
-const SND = ['kick', 'snare', 'hat', 'open', 'pedal', 'tom1', 'tom2', 'floor', 'crash', 'ride', 'stick'];
+const SND = ['kick', 'snare', 'hat', 'open', 'tom1', 'tom2', 'floor', 'crash', 'ride', 'stick'];
 // 표본마다의 크기: 원곡에서 분리한 드럼의 크기를 재서 그보다 조금 크게 맞췄다
-const GAIN = { kick: .9, snare: .66, hat: .28, open: .24, pedal: .3, ride: .22, crash: .32, tom1: .42, tom2: .42, floor: .44, stick: .7 };
-const PAN = { hat: -.35, open: -.35, pedal: -.35, crash: -.25, tom1: -.12, tom2: .12, floor: .3, ride: .4 };
+const GAIN = { kick: .9, snare: .66, hat: .28, open: .24, ride: .22, crash: .32, tom1: .42, tom2: .42, floor: .44, stick: .7 };
+const PAN = { hat: -.35, open: -.35, crash: -.25, tom1: -.12, tom2: .12, floor: .3, ride: .4 };
 
 export class Sound {
   constructor() {
@@ -36,7 +36,7 @@ export class Sound {
     if (PAN[name] && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = PAN[name]; g.connect(p); p.connect(this.kit); } else g.connect(this.kit);
     // 열린 하이햇은 다음 하이햇이 닫는다
     const t = when || c.currentTime;
-    if (name === 'hat' || name === 'pedal' || name === 'open') { const o = this.live.open; if (o) { o.gain.cancelScheduledValues(t); o.gain.setTargetAtTime(0, t, .018); this.live.open = null; } }
+    if (name === 'hat' || name === 'open') { const o = this.live.open; if (o) { o.gain.cancelScheduledValues(t); o.gain.setTargetAtTime(0, t, .018); this.live.open = null; } }
     if (name === 'open') this.live.open = g;
     s.start(when);
   }
