@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BAR, LEVELS, barsOf, engrave, mine, posAt, readNotes, sectionsOf, tails, timeOf } from '../src/chart.mjs';
+import { drift, hit, newPlay, result, sweep } from '../src/judge.mjs';
+import { pack, shiftOf, unpack } from '../src/songfile.mjs';
+import { Stretch } from '../src/stretch.mjs';
+
+const chart = { title: '시험', bpm: 120, t0: .5, sections: [{ bar: 0, name: '앞' }, { bar: 1, name: '뒤' }],
+  notes: [[0, 'ck'], [4, 'h'], [8, 'hs'], [12, 'h'], [14, 's'], [16, 'hk'], [20, 'hk'], [24, 'os'], [32, 'k'], [34, 's'], [36, '1'], [38, 'f']] };
+
+test('악보 읽기: 자리와 시각, 구간', () => {
+  const n = readNotes(chart);
+  assert.equal(n.length, 17); assert.ok(n.find(x => x.pos === 24 && x.pad === 'hat').open);
+  assert.equal(timeOf(chart, 8), 1); assert.equal(posAt(chart, 1), 8);
+  assert.equal(barsOf(chart), 2); assert.deepEqual(sectionsOf(chart).map(s => s.to), [1, 2]);
+  assert.throws(() => readNotes({ notes: [[0, 'z']] }));
+});
+test('같은 북을 한때에 두 번 치라고 하지 않는다', () => assert.equal(readNotes({ notes: [[0, 'cck'], [0, 'k']] }).length, 2));
+test('단계: 앞 단계의 음은 다음 단계에도 있고, 1단계는 정박의 북만', () => {
+  const n = readNotes(chart), at = LEVELS.map((_, l) => n.filter(x => mine(l, x)));
+  for (let l = 1; l < 4; l++) { assert.ok(at[l].length > at[l - 1].length); for (const x of at[l - 1]) assert.ok(at[l].includes(x)); }
+  assert.ok(at[0].every(x => x.pos % 8 === 0 && !['hat', 'crash', 'ride'].includes(x.pad)));
+  assert.equal(at[3].length, n.length);
+});
+test('마디 새기기: 박마다 길이의 합이 맞고, 손과 발이 갈린다', () => {
+  const m = engrave(readNotes(chart).filter(x => x.pos < BAR));
+  assert.deepEqual(m.up.map(c => [c.p, c.len]), [[0, 4], [4, 4], [8, 4], [12, 2], [14, 2], [16, 4], [20, 4], [24, 8]]);
+  assert.deepEqual(m.down.map(c => [c.p, c.len]), [[0, 8], [16, 4], [20, 4]]);
+  assert.equal(m.beams.length, 4); assert.equal(m.rests.length, 0);
+  const e = engrave([{ pos: 38, pad: 'snare' }]);
+  assert.deepEqual(e.rests.slice(0, 2), [{ p: 0, len: 4 }, { p: 4, len: 2 }]); assert.equal(e.up[0].flag, 2);
+  assert.deepEqual(engrave([]).rests, [{ p: 0, len: BAR }]);
+  assert.deepEqual([8, 6, 4, 3, 2, 1].map(tails), [0, 1, 1, 2, 2, 3]);
+});
+const N = [{ t: 1, pad: 'hat' }, { t: 1, pad: 'kick' }, { t: 1.2, pad: 'hat' }];
+test('판정: 북마다 가장 가까운 음, 놓치면 연속이 끊긴다', () => {
+  const p = newPlay(N);
+  assert.equal(hit(p, 'hat', 1.02).grade, 'perfect');
+  assert.equal(hit(p, 'hat', 1.12).grade, 'great');
+  assert.equal(hit(p, 'snare', 1), null); assert.equal(p.combo, 2);
+  assert.equal(sweep(p, 1.1).length, 0); assert.equal(sweep(p, 2).length, 1);
+  assert.equal(p.combo, 0); assert.equal(p.best, 2);
+  const q = newPlay(N); for (const n of N) hit(q, n.pad, n.t); sweep(q, Infinity);
+  assert.equal(result(q).acc, 1); assert.ok(result(q).full);
+});
+test('소리 맞춤: 고르게 늦을 때만, 충분히 쳤을 때만 고친다', () => {
+  const late = Array.from({ length: 40 }, (_, i) => .05 + (i % 5 - 2) * .008);
+  assert.ok(Math.abs(drift(late) - .05) < .002);
+  assert.equal(drift(late.slice(0, 10)), 0);
+  assert.equal(drift(late.map((_, i) => (i % 2 ? .1 : -.1))), 0);
+  assert.equal(drift(late.map(d => d - .05)), 0);
+});
+test('곡 파일: 넣은 악보가 그대로 나오고 소리는 그대로다', () => {
+  const mp3 = new Uint8Array(900).map((_, i) => i ? i * 7 : 255), f = pack(mp3, chart);
+  assert.deepEqual(unpack(f), chart); assert.deepEqual(f.slice(-900), mp3);
+  assert.deepEqual(pack(f, chart).length, f.length);
+  assert.equal(unpack(mp3), null);
+  assert.throws(() => unpack(pack(mp3, { title: 'x' })));
+});
+test('mp3 앞의 빈틈이 달라도 첫 소리로 맞춘다', () => {
+  const a = new Float32Array(20000); a.fill(.5, 5000);
+  assert.ok(Math.abs(shiftOf([a, a], 10000, .48) - .02) < 1e-9);
+  assert.equal(shiftOf([a], 10000, 2), 0);
+});
+test('느리게: 길이만 늘고 음높이와 크기는 그대로, 시작은 원래 소리와 같다', () => {
+  const sr = 44100, x = Float32Array.from({ length: sr * 3 }, (_, i) => .5 * Math.sin(2 * Math.PI * 440 * i / sr));
+  const s = new Stretch([x, x], sr, .75, .5), [y] = s.next(sr * 2);
+  for (let i = 0; i < 800; i++) assert.ok(Math.abs(y[i] - x[sr / 2 + i]) < .02);
+  let cross = 0, jump = 0, pk = 0;
+  for (let i = 1; i < y.length; i++) { if (y[i - 1] < 0 && y[i] >= 0) cross++; jump = Math.max(jump, Math.abs(y[i] - y[i - 1])); pk = Math.max(pk, Math.abs(y[i])); }
+  assert.ok(Math.abs(cross / 2 - 440) < 3, '음높이 ' + cross / 2); assert.ok(jump < .06, '튐 ' + jump); assert.ok(pk < .56 && pk > .45);
+  assert.ok(Math.abs(s.pos / sr - .5 - 1.5) < .05);
+});

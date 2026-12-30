@@ -1,0 +1,252 @@
+// 화면과 입력, 한 판의 흐름
+import { BAR, BEAT, LEVELS, PADS, barsOf, mine, posAt, readNotes, sectionsOf, timeOf } from './chart.mjs';
+import { drift, hit, newPlay, result, sweep } from './judge.mjs';
+import { shiftOf, unpack } from './songfile.mjs';
+import { Sound } from './audio.js';
+import { Kit } from './kit.js';
+import { Score } from './score.js';
+import { best, keepSong, lastSong, opt, save } from './store.js';
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), fx = $('fx'), g2 = fx.getContext('2d');
+const css = getComputedStyle(document.documentElement);
+const COL = Object.fromEntries(Object.keys(PADS).map(k => [k, css.getPropertyValue('--' + k).trim()]));
+const SPEEDS = [.6, .75, .9, 1];
+const snd = new Sound(), kit = new Kit($('kit')), score = new Score($('score'), COL);
+let state = 'empty', song = null, P = null, view = {}, sparks = [], paint = 0;
+
+/* ---------- 자리 잡기. 폰이 세로면 화면을 눕혀 그린다: 책상에 놓인 폰은 저절로 돌지 않는다 ---------- */
+const probe = document.createElement('div'); probe.id = 'probe'; stage.append(probe);
+function layout() {
+  const vw = innerWidth, vh = innerHeight, rot = vh > vw, W = rot ? vh : vw, H = rot ? vw : vh;
+  stage.classList.toggle('rot', rot);
+  stage.style.setProperty('--W', W + 'px');
+  Object.assign(stage.style, { width: W + 'px', height: H + 'px', transform: rot ? `translate(${vw}px,0) rotate(90deg)` : 'none' });
+  const s = getComputedStyle(probe), px = k => parseFloat(s[k]) || 0;
+  const l = Math.max(px('paddingLeft'), 12), r = Math.max(px('paddingRight'), 12), t = px('paddingTop'), b = px('paddingBottom');
+  const live = state === 'play' || state === 'pause' || state === 'end', ph = Math.max(92, Math.min(122, H * .285)), top = t + (live ? 36 : 6), foot = t + 36 + ph;
+  Object.assign($('bar').style, { left: l + 'px', right: r + 'px', top: t + 5 + 'px' });
+  Object.assign($('paper').style, { left: l + 'px', right: r + 'px', top: top + 'px', height: foot - top + 'px' });
+  const ky = foot + 5, kh = H - ky - b * .4;
+  kit.layout(l, ky, W - l - r, kh);
+  const half = Math.min((W - l - r) / 2, 418 * kit.s), cx = l + (W - l - r) / 2;
+  Object.assign($('rug').style, { left: cx - half + 'px', width: half * 2 + 'px', top: ky + 2 + 'px', height: kh + 60 + 'px' });
+  const k = kit.at.kick;
+  Object.assign($('band').style, { left: k.x + 'px', top: k.y - k.r * .8 + 'px' });
+  $('note').style.top = foot + 14 + 'px';
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  fx.width = W * dpr; fx.height = H * dpr; fx.style.width = W + 'px'; fx.style.height = H + 'px';
+  score.layout(W - l - r, ph, dpr);
+  view = { rot, vw, W, H, dpr }; if (P) P.key = '';
+}
+const toStage = e => view.rot ? [e.clientY, view.vw - e.clientX] : [e.clientX, e.clientY];
+addEventListener('resize', layout);
+
+function go(s) {
+  state = s;
+  stage.classList.toggle('on', s === 'play');
+  $('empty').hidden = s !== 'empty'; $('menu').hidden = s !== 'menu'; $('stop').hidden = s !== 'pause'; $('end').hidden = s !== 'end';
+  $('bar').hidden = s === 'empty' || s === 'menu';
+  $('score').hidden = $('cur').hidden = s !== 'play';
+  if (s !== 'play') { $('combo').textContent = ''; $('say').textContent = ''; }
+  layout();
+}
+let hush = 0;
+function tell(text, ms = 2600) { $('note').textContent = text; $('note').classList.add('on'); clearTimeout(hush); hush = setTimeout(() => $('note').classList.remove('on'), ms); }
+
+/* ---------- 치기 ---------- */
+function strike(pad, perf) {
+  snd.wake();
+  if (pad === 'pedal') { snd.hit('pedal'); kit.bump(pad); return; }
+  const now = P && state === 'play' ? real(perf) : 0;
+  snd.hit(pad === 'hat' && now && nearOpen(now) ? 'open' : pad);
+  kit.bump(pad);
+  let col = '#ffffff';
+  if (now) {
+    const r = hit(P.judge, pad, now);
+    if (r) {
+      P.key = ''; col = r.grade === 'perfect' ? '#ffd75a' : '#fff';
+      cheer(r.grade === 'perfect' ? '정확' : r.grade === 'great' ? '좋음' : r.dt < 0 ? '빠름' : '늦음', r.grade === 'perfect' ? '#b07400' : r.grade === 'great' ? '#3a7a52' : '#7b6f5b');
+    }
+  }
+  sparks.push({ pad, t: performance.now(), col });
+}
+function nearOpen(t) {
+  let b = null, d = .3;
+  for (let i = P.hatI; i < P.hats.length; i++) { const n = P.hats[i]; if (n.t < t - .3) { P.hatI = i + 1; continue; } if (n.t > t + .3) break; if (Math.abs(n.t - t) < d) { d = Math.abs(n.t - t); b = n; } }
+  return b?.open;
+}
+function cheer(text, col) { $('say').textContent = text; $('say').style.color = col; $('combo').textContent = P.judge.combo > 3 ? P.judge.combo : ''; }
+
+const kitEl = $('kit');
+kitEl.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const [x, y] = toStage(e), pad = kit.find(x, y), now = performance.now(), t = e.timeStamp;
+  if (pad) strike(pad, t > now - 120 && t <= now ? t : now);
+});
+kitEl.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+// 브라우저는 손가락을 뗄 때에야 소리를 켜게 해 준다
+for (const e of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, () => snd.wake(), true);
+stage.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('gesturestart', e => e.preventDefault());
+const KEYS = { Space: 'kick', KeyB: 'kick', KeyF: 'snare', KeyG: 'snare', KeyD: 'hat', KeyS: 'hat', KeyE: 'crash', KeyR: 'crash', KeyY: 'tom1', KeyU: 'tom2', KeyJ: 'floor', KeyK: 'ride', KeyL: 'ride' };
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Escape' && state === 'play') { pause(); return; }
+  const k = KEYS[e.code];
+  if (k) { e.preventDefault(); strike(k, performance.now()); }
+});
+
+/* ---------- 한 판 ---------- */
+// 곡 시각을 빠르기로 나눈 '실제 초'. 판정과 안내가 모두 이 시각을 쓴다
+const real = perf => snd.heard(perf) - P.at + P.base;
+
+function begin(bar, keep) {
+  P?.halt?.();
+  const { chart, buffer } = song, rate = SPEEDS[opt.speed], beat = 60 / chart.bpm / rate, from = timeOf(chart, bar * BAR);
+  const all = song.notes.map(n => ({ ...n, t: timeOf(chart, n.pos) / rate }));
+  const judge = keep || newPlay(all.filter(n => n.pos >= bar * BAR && mine(opt.level, n)));
+  if (!keep) score.set(judge.notes);
+  const at = snd.ctx.currentTime + .25 + beat * 4;
+  for (let i = 4; i > 0; i--) snd.hit('stick', at - i * beat, .9);
+  P = { judge, at, base: from / rate, rate, beat, bar0: keep ? P.bar0 : bar, from: bar, first: bar, key: '', hats: all.filter(n => n.pad === 'hat'), hatI: 0,
+    auto: all.filter(n => n.pos >= bar * BAR && !mine(opt.level, n)), ai: 0, last: Math.min(all[all.length - 1].t + 2.2, buffer.duration / rate) };
+  snd.lag = opt.lag / 1000;
+  P.halt = snd.play(buffer, from, rate, at);
+  go('play');
+}
+function feed() { // 안 치는 북은 제때 저절로 울린다
+  if (state !== 'play') return;
+  const c = snd.ctx.currentTime;
+  for (; P.ai < P.auto.length; P.ai++) {
+    const n = P.auto[P.ai], when = P.at + n.t - P.base;
+    if (when > c + .25) break;
+    if (when > c - .02 && opt.fill) snd.hit(n.open ? 'open' : n.pad, Math.max(when, c), .72);
+  }
+}
+setInterval(feed, 60);
+
+function pause() { if (state !== 'play') return; P.halt(); P.stopAt = real(); go('pause'); }
+function resume() { const pos = posAt(song.chart, P.stopAt * P.rate); begin(Math.max(P.first, Math.min(song.bars - 1, Math.floor(pos / BAR))), P.judge); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+function finish() {
+  P.halt(); sweep(P.judge, Infinity);
+  const r = result(P.judge), key = `${song.chart.title}|${opt.level}|${opt.speed}`, whole = P.bar0 === 0, pc = Math.round(r.acc * 100);
+  const top = whole && r.acc > 0 && pc > (best[key] || 0);
+  if (top) best[key] = pc;
+  const d = drift(P.judge.dts);
+  if (d) { opt.lag = Math.max(-150, Math.min(350, Math.round(opt.lag + d * 1000))); tell(`소리와 화면을 ${Math.abs(Math.round(d * 1000))}ms 맞췄습니다`, 4000); }
+  save(); menu();
+  $('acc').textContent = pc + '%'; $('best').textContent = r.full && r.total ? '하나도 안 놓침' : top ? '새 기록' : best[key] ? `최고 ${best[key]}%` : '';
+  $('sum').textContent = `${opt.level + 1}단계 ${LEVELS[opt.level].name} · ${SPEEDS[opt.speed] * 100}%\n정확 ${r.count.perfect} · 좋음 ${r.count.great} · 어긋남 ${r.count.good} · 놓침 ${r.count.miss}\n가장 길게 이어 친 것 ${r.best}번`;
+  // 웬만큼 쳤을 때만 다음을 앞세운다
+  const up = opt.level < 3, well = r.acc >= .7;
+  $('next').hidden = !up && opt.speed === 3; $('next').textContent = up ? `다음: ${LEVELS[opt.level + 1].name}` : '더 빠르게';
+  $('next').classList.toggle('go', well); $('retry').classList.toggle('go', !well || $('next').hidden);
+  go('end');
+}
+
+/* ---------- 매 프레임 ---------- */
+function frame() {
+  requestAnimationFrame(frame);
+  const t = performance.now(), { dpr, W, H } = view;
+  g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (paint) g2.clearRect(0, 0, W, H);
+  paint = 0;
+  if (state === 'play') {
+    const now = real(), { chart, bars } = song, pos = posAt(chart, now * P.rate), bar = Math.max(P.from, Math.floor(pos / BAR)), on = (bar - P.from) % 2;
+    if (sweep(P.judge, now).length) { P.key = ''; cheer('놓침', '#a8907a'); }
+    const key = bar + ':' + on;
+    if (P.key !== key) { P.key = key; score.draw(on ? [bar + 1, bar] : [bar, bar + 1], on, bars); }
+    const wait = P.base - now;
+    $('cur').style.transform = `translateX(${score.xOf(on, Math.max(0, pos - bar * BAR))}px)`;
+    if (wait > 0) { const n = Math.ceil(wait / P.beat); if (n <= 4 && P.count !== n) { P.count = n; $('combo').textContent = n; } } else if (P.count) { P.count = 0; $('combo').textContent = ''; }
+    parts(pos);
+    if (opt.guide) guide(now);
+    if (now > P.last) finish();
+  }
+  sparks = sparks.filter(s => t - s.t < 260);
+  for (const s of sparks) {
+    const c = kit.at[s.pad], u = (t - s.t) / 260;
+    g2.globalAlpha = (1 - u) ** 1.5; g2.strokeStyle = s.col; g2.lineWidth = 7 * (1 - u) + 1; ring(c, 1 + u * .22); paint = 1;
+  }
+  g2.globalAlpha = 1;
+}
+const ring = (c, k) => { g2.beginPath(); g2.arc(c.x, c.y, c.r * k, 0, 7); g2.stroke(); };
+// 칠 북으로 좁혀 드는 고리: 북 가장자리에 닿을 때 친다
+function guide(now) {
+  const lead = Math.max(.42, Math.min(.9, P.beat * 1.5)), seen = {};
+  for (let i = P.judge.i; i < P.judge.notes.length; i++) {
+    const n = P.judge.notes[i], u = (n.t - now) / lead;
+    if (u > 1) break;
+    if (n.res || u < -.25 || (seen[n.pad] = (seen[n.pad] || 0) + 1) > 2) continue;
+    const c = kit.at[n.pad], a = u < 0 ? 1 + u * 4 : (1 - u) ** 1.2;
+    g2.globalAlpha = a * .9; g2.strokeStyle = '#2b1d10'; g2.lineWidth = 7; ring(c, 1.01 + Math.max(0, u) * .5);
+    g2.strokeStyle = '#fff1a8'; g2.lineWidth = 4; ring(c, 1.01 + Math.max(0, u) * .5); paint = 1;
+  }
+}
+function parts(pos) {
+  const bar = pos / BAR;
+  song.parts.forEach((s, i) => {
+    const p = Math.max(0, Math.min(1, (bar - s.bar) / (s.to - s.bar))), on = bar >= s.bar && bar < s.to, q = Math.round(p * 200) / 200;
+    if (s.p !== q) { s.p = q; s.el.style.setProperty('--p', q); }
+    if (s.on !== on) { s.on = on; s.el.classList.toggle('now', on); }
+  });
+}
+
+/* ---------- 고르는 화면 ---------- */
+function seg(el, items, get, set) {
+  el.replaceChildren(...items.map((x, i) => { const b = document.createElement('button'); b.innerHTML = x; b.onclick = () => { set(i); save(); menu(); }; b.setAttribute('aria-pressed', get() === i); return b; }));
+}
+function menu() {
+  if (!song) return;
+  const { chart } = song, d = Math.round(song.buffer.duration), sp = SPEEDS[opt.speed];
+  $('title').textContent = chart.title; $('info').textContent = `BPM ${Math.round(chart.bpm * sp)} · ${d / 60 | 0}분 ${d % 60}초`;
+  seg($('levels'), LEVELS.map((l, i) => { const b = best[`${chart.title}|${i}|${opt.speed}`]; return `${i + 1} ${l.name}${b ? `<small>${b}%</small>` : ''}`; }), () => opt.level, i => { opt.level = i; });
+  seg($('speeds'), SPEEDS.map(s => s === 1 ? '원래 빠르기' : Math.round(s * 100) + '%'), () => opt.speed, i => { opt.speed = i; });
+  $('vSong').value = opt.song; $('vKit').value = opt.kit; $('guide').checked = opt.guide; $('fill').checked = opt.fill; $('lag').textContent = opt.lag + 'ms';
+  snd.song.gain.value = opt.song / 100; snd.kit.gain.value = opt.kit / 100; snd.lag = opt.lag / 1000;
+}
+async function take(bytes, fresh) {
+  let chart;
+  try { chart = unpack(bytes); } catch (e) { tell(e.message); return; }
+  if (!chart) { tell('악보가 없는 파일입니다. 게임용 곡 파일(…_drum.mp3)을 골라 주세요', 4500); return; }
+  $('pick').disabled = true; $('pick').textContent = '여는 중…';
+  try {
+    const buffer = await snd.ctx.decodeAudioData(bytes.slice().buffer), chs = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+    if (Number.isFinite(chart.mark)) chart.t0 += shiftOf(chs, buffer.sampleRate, chart.mark, chart.markLevel);
+    song = { chart, buffer, notes: readNotes(chart), bars: barsOf(chart), parts: sectionsOf(chart) };
+    $('parts').replaceChildren(...song.parts.map(s => {
+      const b = s.el = document.createElement('button'); b.style.setProperty('--n', s.to - s.bar); b.innerHTML = '<i></i><b></b>'; b.lastChild.textContent = s.name;
+      b.onclick = () => { snd.wake(); begin(s.bar); }; return b;
+    }));
+    if (fresh) keepSong(bytes).catch(() => tell('이 기기에 곡을 남기지 못했습니다. 다음에 다시 넣어 주세요', 4000));
+    menu(); go('menu');
+  } catch (e) { console.error(e); tell('음원을 열지 못했습니다'); }
+  $('pick').disabled = false; $('pick').textContent = '곡 파일 넣기';
+}
+$('pick').onclick = $('swap').onclick = () => { snd.wake(); $('file').click(); };
+$('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) take(new Uint8Array(await f.arrayBuffer()), true); };
+async function start() {
+  snd.wake();
+  if (matchMedia('(pointer:coarse)').matches && document.fullscreenEnabled && !document.fullscreenElement) {
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* 안 되는 폰은 그대로 */ }
+  }
+  begin(0);
+}
+$('start').onclick = $('retry').onclick = $('again').onclick = start;
+$('pause').onclick = () => state === 'pause' ? resume() : pause();
+$('resume').onclick = () => { snd.wake(); resume(); };
+$('quit').onclick = $('home').onclick = () => { P?.halt?.(); P = null; menu(); go('menu'); };
+$('next').onclick = () => { if (opt.level < 3) opt.level++; else opt.speed = Math.min(3, opt.speed + 1); save(); start(); };
+$('vSong').oninput = e => { opt.song = +e.target.value; snd.song.gain.value = opt.song / 100; save(); };
+$('vKit').oninput = e => { opt.kit = +e.target.value; snd.kit.gain.value = opt.kit / 100; save(); };
+$('guide').onchange = e => { opt.guide = e.target.checked; save(); };
+$('fill').onchange = e => { opt.fill = e.target.checked; save(); };
+for (const b of document.querySelectorAll('[data-lag]')) b.onclick = e => { e.preventDefault(); opt.lag = Math.max(-150, Math.min(350, opt.lag + +b.dataset.lag)); save(); menu(); };
+
+go('empty'); snd.kit.gain.value = opt.kit / 100; requestAnimationFrame(frame);
+snd.load('assets/snd/').catch(e => tell(e.message, 6000));
+lastSong().then(b => b && take(b, false)).catch(() => {});
+window.__drum = { get state() { return state; }, get P() { return P; }, get song() { return song; }, snd, kit, opt, take, begin, real, strike };
