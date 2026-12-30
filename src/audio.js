@@ -47,31 +47,41 @@ export class Sound {
     return perf / 1000 + this.d - this.out() - this.lag;
   }
   out() { const o = this.ctx.outputLatency || this.ctx.baseLatency || 0; return o > 0 && o < .5 ? o : 0; }
-  // 곡을 from초부터 at에 맞춰 튼다. 돌려주는 함수를 부르면 멎는다
-  play(buffer, from, rate, at) {
-    const c = this.ctx, g = c.createGain(), pre = Math.min(.03, from / rate);
-    g.connect(this.song); g.gain.setValueAtTime(0, at - pre); g.gain.linearRampToValueAtTime(1, at - pre + .008);
-    const srcs = new Set();
-    let timer = 0;
-    if (rate === 1) {
-      const s = c.createBufferSource(); s.buffer = buffer; s.connect(g); s.start(at - pre, from - pre); srcs.add(s);
-    } else {
-      const sr = buffer.sampleRate, chs = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
-      const st = new Stretch(chs, sr, rate, from - pre * rate), n = Math.round(sr * .4), n0 = Math.round((at - pre) * sr), last = Math.ceil((buffer.duration - from) / rate / .4) + 1;
-      let k = 0;
-      const fill = () => {
-        while (k < last && (n0 + k * n) / sr < c.currentTime + 1.6) {
+  // 곡을 from초부터 at에 맞춰 튼다. len이 있으면 그 길이(실제 초)를 끊기지 않게 되풀이한다. 돌려주는 함수를 부르면 멎는다
+  play(buffer, from, rate, at, len = 0) {
+    const c = this.ctx, sr = buffer.sampleRate, n = Math.round(sr * .4), chs = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+    const out = c.createGain(), srcs = new Set(), gs = [];
+    out.connect(this.song);
+    const run = (b, when, g, off, dur) => { const s = c.createBufferSource(); s.buffer = b; s.connect(g); if (dur) s.start(when, off, dur); else s.start(when, off); srcs.add(s); s.onended = () => srcs.delete(s); };
+    // 한 바퀴. 앞 바퀴와 바꾸는 자리는 첫 음보다 조금 앞이다: 첫 음이 제 크기로 나온다
+    const grid = x => Math.round(x * sr) / sr;
+    const turn = () => {
+      const k = gs.length, t = at + k * len, pre = Math.min(.03, from / rate), g = c.createGain();
+      const fade = (a, x, y) => { g.gain.setValueAtTime(x, a); g.gain.linearRampToValueAtTime(y, a + .01); };
+      g.connect(out); g.gain.value = 0; fade(t - pre, 0, 1); if (len) fade(t + len - pre, 1, 0);
+      gs.push(g); if (k > 2) gs[k - 3].disconnect();
+      if (rate === 1) { run(buffer, grid(t - pre), g, grid(from - pre), len && len + .02); return null; }
+      return { g, st: new Stretch(chs, sr, rate, from - pre * rate), n0: Math.round((t - pre) * sr), i: 0, last: Math.ceil((len ? len + .02 : (buffer.duration - from) / rate + .4) / .4) };
+    };
+    let job = null;
+    const fill = () => {
+      const soon = c.currentTime + 1.6;
+      for (;;) {
+        if (job && job.i < job.last) {
+          const when = (job.n0 + job.i * n) / sr;
+          if (when > soon) return;
           const b = c.createBuffer(chs.length, n, sr);
-          st.next(n).forEach((d, i) => b.copyToChannel(d, i));
-          const s = c.createBufferSource(); s.buffer = b; s.connect(g); s.start((n0 + k * n) / sr); srcs.add(s); s.onended = () => srcs.delete(s); k++;
-        }
-      };
-      fill(); timer = setInterval(fill, 150);
-    }
+          job.st.next(n).forEach((d, i) => b.copyToChannel(d, i)); run(b, when, job.g, 0); job.i++;
+        } else if (gs.length && (!len || at + gs.length * len > soon)) return;
+        else job = turn();
+      }
+    };
+    fill();
+    const timer = setInterval(fill, 150);
     return () => {
       clearInterval(timer);
-      const t = c.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, .02);
-      setTimeout(() => { for (const s of srcs) try { s.stop(); } catch { /* 아직 안 튼 것 */ } g.disconnect(); }, 140);
+      const t = c.currentTime; out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, .02);
+      setTimeout(() => { for (const s of srcs) try { s.stop(); } catch { /* 아직 안 튼 것 */ } out.disconnect(); }, 140);
     };
   }
 }

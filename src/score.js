@@ -7,7 +7,9 @@ for (const k in GLYPH) P[k] = new Path2D(GLYPH[k].d);
 const INK = '#4b443a', PALE = '#b9ae98', GOLD = '#ffcf3f';
 
 export class Score {
-  constructor(canvas, colors) { this.cv = canvas; this.c = canvas.getContext('2d'); this.col = colors; this.cache = new Map(); }
+  constructor(canvas, colors) { this.cv = canvas; this.c = canvas.getContext('2d'); this.col = colors; this.cache = new Map();
+    this.no = [0, 1].map(() => { const b = document.createElement('b'); b.className = 'no'; canvas.after(b); return b; });
+  }
   layout(w, h, dpr) {
     this.w = w; this.h = h; this.dpr = dpr;
     this.cv.width = w * dpr; this.cv.height = h * dpr; this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
@@ -16,8 +18,15 @@ export class Score {
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h); this.lines(4, w - 6); this.stick(4); this.stick(w - 6);
     this.glyph('clef', 9, top + 2 * g, INK); this.glyph('four', 9 + g * 1.7, top + g, INK); this.glyph('four', 9 + g * 1.7, top + 3 * g, INK);
     this.at = [-1, -1];
+    // 마디 번호는 앞마디의 마지막 꼬리와 뒷마디의 첫 기둥 사이 빈 데에 온다
+    this.no.forEach((b, i) => { b.textContent = ''; b.style.fontSize = Math.min(11, g * 1.1) + 'px'; b.style.transform = `translateX(${this.x0 + this.pad + g * .59 + (i - 1 / 32) * this.bw}px) translateX(-50%)`; });
   }
-  set(notes) { this.cache.clear(); this.by = new Map(); for (const n of notes) { const b = Math.floor(n.pos / BAR); if (!this.by.has(b)) this.by.set(b, []); this.by.get(b).push(n); } for (const b of this.by.keys()) this.read(b); }
+  set(notes) { this.cache.clear(); this.by = new Map(); this.add(notes); }
+  add(notes) {
+    const got = new Set();
+    for (const n of notes) { const b = Math.floor(n.pos / BAR); if (!this.by.has(b)) this.by.set(b, []); this.by.get(b).push(n); got.add(b); }
+    for (const b of got) { this.cache.delete(b); this.read(b); }
+  }
   read(b) { if (!this.cache.has(b)) this.cache.set(b, engrave(this.by.get(b) || [])); return this.cache.get(b); }
   // 자리 → 화면 가로
   xOf(slot, p) { return this.x0 + this.pad + (slot + p / BAR) * this.bw; }
@@ -29,13 +38,13 @@ export class Score {
   }
   stick(x) { const { c, g, top } = this; c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath(); c.moveTo(x, top); c.lineTo(x, top + 4 * g); c.stroke(); }
   glyph(k, x, y, col, s = 1) { const c = this.c; c.save(); c.translate(x, y); c.scale(this.g * s, this.g * s); c.fillStyle = col; c.fill(P[k]); c.restore(); }
-  // 한쪽 마디만 갈아 끼운다
-  show(slot, b, total) {
+  // 한쪽 마디만 갈아 끼운다. no = 적을 마디 번호(0이면 빈 마디)
+  show(slot, b, no) {
     const { c, g, h, w } = this, x = this.x0 + slot * this.bw, e = slot ? w - 6 : x + this.bw;
-    this.at[slot] = b;
+    this.at[slot] = b; this.no[slot].textContent = no || '';
     c.save(); c.beginPath(); c.rect(x + 1, 0, e - x, h); c.clip(); c.clearRect(x + 1, 0, e - x, h);
     this.lines(x, e + 1); this.stick(e);
-    if (b >= 0 && b < total) this.bar(b, slot);
+    if (no) this.bar(b, slot);
     c.restore();
     for (const n of this.by.get(b) || []) if (n.res && n.res !== 'miss') this.mark(n);
   }
@@ -56,7 +65,6 @@ export class Score {
   bar(b, slot) {
     const { c, g, top } = this, m = this.read(b), half = g * .59;
     const y = v => top + v * g, up = top - g * 2.85, down = top + g * 5.5;
-    c.fillStyle = '#a2977f'; c.font = `700 ${Math.round(g * 1.05)}px sans-serif`; c.fillText(b + 1, this.x0 + slot * this.bw + 3, g * 1.2);
     for (const r of m.rests) {
       if (r.len === BAR) { this.glyph('rw', this.xOf(slot, BAR / 2) - half, y(1), PALE); continue; }
       this.glyph(r.len >= 8 ? 'rq' : r.len >= 4 ? 'r8' : r.len >= 2 ? 'r16' : 'r32', this.xOf(slot, r.p) - half, y(2), PALE);

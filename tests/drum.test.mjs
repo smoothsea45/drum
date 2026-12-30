@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAR, LEVELS, barsOf, engrave, mine, posAt, readNotes, sectionsOf, tails, timeOf } from '../src/chart.mjs';
+import { BAR, LEVELS, barIn, barsOf, engrave, loadOf, mine, posAt, readNotes, sectionsOf, tails, timeOf } from '../src/chart.mjs';
 import { drift, hit, newPlay, result, sweep } from '../src/judge.mjs';
 import { pack, shiftOf, unpack } from '../src/songfile.mjs';
 import { Stretch } from '../src/stretch.mjs';
@@ -70,4 +70,20 @@ test('느리게: 길이만 늘고 음높이와 크기는 그대로, 시작은 �
   for (let i = 1; i < y.length; i++) { if (y[i - 1] < 0 && y[i] >= 0) cross++; jump = Math.max(jump, Math.abs(y[i] - y[i - 1])); pk = Math.max(pk, Math.abs(y[i])); }
   assert.ok(Math.abs(cross / 2 - 440) < 3, '음높이 ' + cross / 2); assert.ok(jump < .06, '튐 ' + jump); assert.ok(pk < .56 && pk > .45);
   assert.ok(Math.abs(s.pos / sr - .5 - 1.5) < .05);
+});
+
+test('어려운 정도: 잘게 치고, 손이 건너가고, 함께 칠수록 크다', () => {
+  const bar = (b, list) => list.map(([p, pad]) => ({ pos: b * BAR + p, pad }));
+  const w = loadOf([
+    ...bar(0, [[0, 'kick'], [8, 'snare'], [16, 'kick'], [24, 'snare']]),
+    ...bar(1, [0, 2, 4, 6, 8, 10, 12, 14].map(p => [p, 'snare'])),
+    ...bar(2, [0, 2, 4, 6, 8, 10, 12, 14].map((p, i) => [p, i % 2 ? 'tom1' : 'snare'])),
+    ...bar(3, [[0, 'kick'], [0, 'crash'], [8, 'snare'], [8, 'hat'], [16, 'kick'], [24, 'snare']]),
+  ], 5);
+  assert.equal(w.length, 5); assert.equal(w[0], 4); assert.equal(w[4], 0);
+  assert.ok(w[1] > w[0]); assert.ok(w[2] > w[1]); assert.ok(w[3] > w[0]);
+});
+test('되풀이: 이어진 번호가 실제 마디로 돌아온다', () => {
+  assert.deepEqual([87, 88, 89, 90, 91].map(v => barIn(v, 87, 2)), [87, 88, 87, 88, 87]);
+  assert.equal(barIn(120, 87, 0), 120);
 });

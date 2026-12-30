@@ -49,6 +49,22 @@ export function sectionsOf(chart) {
   return s.map((x, i) => ({ ...x, to: i + 1 < s.length ? s[i + 1].bar : n }));
 }
 
+// 마디마다 손이 바쁜 정도: 칠 때마다 1, 잘게 들어가거나 여럿을 함께 치거나 손이 다른 북으로 건너가면 더
+export function loadOf(notes, bars) {
+  const w = Array(bars).fill(0), at = new Map();
+  for (const n of notes) { if (!at.has(n.pos)) at.set(n.pos, []); at.get(n.pos).push(n.pad); }
+  let last = -99, hand = [];
+  for (const p of [...at.keys()].sort((a, b) => a - b)) {
+    const pads = at.get(p), gap = p - last, now = pads.filter(k => !PADS[k].foot);
+    w[Math.floor(p / BAR)] += 1 + .35 * (pads.length - 1) + (gap <= 2 ? .9 : gap <= 3 ? .6 : 0) + (gap <= 4 && now.length && !now.some(k => hand.includes(k)) ? .5 : 0);
+    if (now.length) hand = now;
+    last = p;
+  }
+  return w;
+}
+// 되풀이할 때는 같은 마디들이 뒤로 계속 이어진 긴 악보로 본다: 그 v번째가 실제로는 몇째 마디인가
+export const barIn = (v, from, span) => span ? from + (v - from) % span : v;
+
 // 한 마디를 읽을 수 있는 악보로: 위(손)와 아래(발) 두 성부, 박마다 묶는다
 const LEN = [8, 6, 4, 3, 2, 1];
 export function engrave(notes) {

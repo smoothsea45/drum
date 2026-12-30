@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="stage">
@@ -21,9 +21,15 @@
   <div id="band"><b id="combo"></b><i id="say"></i></div>
 
   <div id="paper">
-    <button id="pause" aria-label="멈춤" hidden><i></i><i></i></button>
-    <div id="lit" hidden></div><canvas id="score" hidden></canvas><div id="cur" class="cur" hidden></div><div id="cur2" class="cur" hidden></div>
-    <div id="parts" hidden></div>
+    <div id="sheet" hidden>
+      <button id="pause" aria-label="멈춤"><i></i><i></i></button>
+      <div id="lit"></div><canvas id="score"></canvas><div id="cur" class="cur"></div><div id="cur2" class="cur"></div>
+      <div id="prog"><u></u><i></i></div>
+    </div>
+    <div id="seek" hidden>
+      <button data-nudge="-1" aria-label="한 마디 앞으로">‹</button><canvas id="map" aria-label="곡에서 칠 자리"></canvas><button data-nudge="1" aria-label="한 마디 뒤로">›</button>
+      <button id="loop"></button>
+    </div>
 
     <section id="empty">
       <div><h1>드럼</h1><p>아래 드럼을 바로 두드려 볼 수 있습니다.</p></div>
@@ -42,7 +48,7 @@
     <section id="stop" hidden>
       <div class="vol"><label>반주<input id="vSong" type="range" min="0" max="120"></label><label>내 드럼<input id="vKit" type="range" min="0" max="150"></label></div>
       <div class="vol"><div class="two"><label>칠 북 알려주기<input id="guide" type="checkbox"></label><label>안 치는 북 자동<input id="fill" type="checkbox"></label></div><label class="lag">소리 맞춤<button data-lag="-10">−</button><output id="lag"></output><button data-lag="10">+</button></label></div>
-      <div class="acts"><button class="full" aria-label="전체화면"><svg viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button><button id="quit">그만</button><button id="again">처음부터</button><button id="resume" class="go">계속</button></div>
+      <div class="acts"><button id="spd"></button><button id="quit">그만</button><button id="again">처음부터</button><button id="resume" class="go">계속</button></div>
     </section>
 
     <section id="end" hidden>
@@ -54,6 +60,6 @@
   <div id="note" role="status"></div>
 </div>
 <input id="file" type="file" hidden>
-<script type="module" src="src/app.js?v=3"></script>
+<script type="module" src="src/app.js?v=4"></script>
 </body>
 </html>
