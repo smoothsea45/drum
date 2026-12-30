@@ -35,7 +35,8 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 #paper section{display:flex;align-items:center;gap:14px;padding:11px 12px}
 #stage.on #paper{pointer-events:none}
 #score{position:absolute;left:42px;top:0}
-#cur{position:absolute;left:0;top:0;bottom:0;width:22px;margin-left:-3px;background:linear-gradient(90deg,#c07f00 2px,#ffd34d88 2px,#ffd34d22);will-change:transform}
+#lit{position:absolute;left:0;top:0;bottom:0;background:#fff3c6;will-change:transform}
+.cur{position:absolute;left:0;top:0;bottom:0;width:22px;margin-left:-3px;background:linear-gradient(90deg,#c07f00 2px,#ffd34d88 2px,#ffd34d22);will-change:transform}
 #pause{position:absolute;left:0;top:0;bottom:0;width:42px;background:#eadcb8;display:flex;gap:4px;align-items:center;justify-content:center;pointer-events:auto;z-index:1}
 #pause i{width:5px;height:16px;background:#3a342b;border-radius:1px}
 #parts{display:flex;gap:4px;padding:10px 12px 0}

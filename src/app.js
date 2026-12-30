@@ -33,7 +33,7 @@ function layout() {
   const dpr = Math.min(2, devicePixelRatio || 1);
   fx.width = W * dpr; fx.height = H * dpr; fx.style.width = W + 'px'; fx.style.height = H + 'px';
   score.layout(W - l - r - 8 - PAUSE, strip, dpr);
-  view = { rot, vw, W, H, dpr }; if (P) P.key = '';
+  view = { rot, vw, W, H, dpr }; $('lit').style.width = score.bw + 'px'; if (P) P.bar = -1;
 }
 const toStage = e => view.rot ? [e.clientY, view.vw - e.clientX] : [e.clientX, e.clientY];
 addEventListener('resize', layout);
@@ -43,7 +43,7 @@ function go(s) {
   stage.classList.toggle('on', s === 'play');
   $('empty').hidden = s !== 'empty'; $('menu').hidden = s !== 'menu'; $('stop').hidden = s !== 'pause'; $('end').hidden = s !== 'end';
   $('pause').hidden = s !== 'play'; $('parts').hidden = s !== 'play' && s !== 'pause';
-  $('score').hidden = $('cur').hidden = s !== 'play';
+  $('score').hidden = $('cur').hidden = $('cur2').hidden = $('lit').hidden = s !== 'play';
   if (s !== 'play') { $('combo').textContent = ''; $('say').textContent = ''; }
   layout();
 }
@@ -60,7 +60,7 @@ function strike(pad, perf) {
   if (now) {
     const r = hit(P.judge, pad, now);
     if (r) {
-      P.key = ''; col = r.grade === 'perfect' ? '#ffd75a' : '#fff';
+      score.mark(r.note); col = r.grade === 'perfect' ? '#ffd75a' : '#fff';
       cheer(r.grade === 'perfect' ? '정확' : r.grade === 'great' ? '좋음' : r.dt < 0 ? '빠름' : '늦음', r.grade === 'perfect' ? '#b07400' : r.grade === 'great' ? '#3a7a52' : '#7b6f5b');
     }
   }
@@ -104,7 +104,7 @@ function begin(bar, keep) {
   if (!keep) score.set(judge.notes);
   const at = snd.ctx.currentTime + .25 + beat * 4;
   for (let i = 4; i > 0; i--) snd.hit('stick', at - i * beat, .9);
-  P = { judge, at, base: from / rate, rate, beat, bar0: keep ? P.bar0 : bar, from: bar, first: bar, key: '', hats: all.filter(n => n.pad === 'hat'), hatI: 0,
+  P = { judge, at, base: from / rate, rate, beat, bar0: keep ? P.bar0 : bar, from: bar, first: bar, bar: -1, turn: null, hats: all.filter(n => n.pad === 'hat'), hatI: 0,
     auto: all.filter(n => n.pos >= bar * BAR && !mine(opt.level, n)), ai: 0, last: Math.min(all[all.length - 1].t + 2.2, buffer.duration / rate) };
   snd.lag = opt.lag / 1000;
   P.halt = snd.play(buffer, from, rate, at);
@@ -151,11 +151,17 @@ function frame() {
   paint = 0;
   if (state === 'play') {
     const now = real(), { chart, bars } = song, pos = posAt(chart, now * P.rate), bar = Math.max(P.from, Math.floor(pos / BAR)), on = (bar - P.from) % 2;
-    if (sweep(P.judge, now).length) { P.key = ''; cheer('놓침', '#a8907a'); }
-    const key = bar + ':' + on;
-    if (P.key !== key) { P.key = key; score.draw(on ? [bar + 1, bar] : [bar, bar + 1], on, bars); }
+    const gone = sweep(P.judge, now);
+    if (gone.length) { gone.forEach(n => score.mark(n)); cheer('놓침', '#a8907a'); }
+    // 마디를 넘는 순간에는 밝은 칸만 옮기고, 지난 자리에 다음 마디를 그리는 일은 조금 뒤로 미룬다: 넘어갈 때 끊기지 않게
+    if (P.bar < 0) { score.show(on, bar, bars); score.show(1 - on, bar + 1, bars); }
+    if (P.bar !== bar) { if (P.bar >= 0) P.turn = now + .16; P.bar = bar; $('lit').style.transform = `translateX(${PAUSE + score.x0 + on * score.bw}px)`; }
+    if (P.turn && now > P.turn) { P.turn = null; score.show(1 - on, bar + 1, bars); }
     const wait = P.base - now;
-    $('cur').style.transform = `translateX(${PAUSE + score.xOf(on, Math.max(0, pos - bar * BAR))}px)`;
+    // 오른쪽 끝으로 나가는 선과 왼쪽에서 들어오는 선이 겹쳐, 줄이 바뀔 때도 눈이 미리 건너갈 수 있다
+    const p = pos - bar * BAR, x = score.xOf(on, p), x2 = on ? score.xOf(-1, p) : bar > P.from ? score.xOf(2, p) : -99;
+    $('cur').style.transform = `translateX(${PAUSE + Math.max(0, x)}px)`;
+    $('cur2').style.transform = `translateX(${x2 > 0 && x2 < score.w ? PAUSE + x2 : -99}px)`;
     if (wait > 0) { const n = Math.ceil(wait / P.beat); if (n <= 4 && P.count !== n) { P.count = n; $('combo').textContent = n; } } else if (P.count) { P.count = 0; $('combo').textContent = ''; }
     parts(pos);
     if (opt.guide) guide(now);

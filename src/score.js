@@ -1,4 +1,5 @@
-// 악보 그리기: 두 마디를 나란히. 앞마디를 다 치면 그 자리에 다음다음 마디가 온다
+// 악보 그리기: 두 마디를 나란히. 앞마디를 다 치면 그 자리에 다음다음 마디가 온다.
+// 자리는 두 마디에 걸쳐 고르다: 마디 사이에 여백을 따로 두면 진행선이 거기서 건너뛴다
 import { BAR, PADS, engrave, tails } from './chart.mjs';
 import { GLYPH } from './glyphs.mjs';
 const P = {};
@@ -10,27 +11,47 @@ export class Score {
   layout(w, h, dpr) {
     this.w = w; this.h = h; this.dpr = dpr;
     this.cv.width = w * dpr; this.cv.height = h * dpr; this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
-    this.g = h / 9.7; this.top = this.g * 3.45; this.x0 = this.g * 4.3; this.bw = (w - this.x0 - 6) / 2;
+    this.g = h / 9.7; this.top = this.g * 3.45; this.x0 = this.g * 4.6; this.pad = this.g * 1.15; this.bw = (w - this.x0 - this.pad - 6) / 2;
+    const { c, g, top } = this;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h); this.lines(4, w - 6); this.stick(4); this.stick(w - 6);
+    this.glyph('clef', 9, top + 2 * g, INK); this.glyph('four', 9 + g * 1.7, top + g, INK); this.glyph('four', 9 + g * 1.7, top + 3 * g, INK);
+    this.at = [-1, -1];
   }
-  set(notes) { this.cache.clear(); this.by = new Map(); for (const n of notes) { const b = Math.floor(n.pos / BAR); if (!this.by.has(b)) this.by.set(b, []); this.by.get(b).push(n); } }
+  set(notes) { this.cache.clear(); this.by = new Map(); for (const n of notes) { const b = Math.floor(n.pos / BAR); if (!this.by.has(b)) this.by.set(b, []); this.by.get(b).push(n); } for (const b of this.by.keys()) this.read(b); }
   read(b) { if (!this.cache.has(b)) this.cache.set(b, engrave(this.by.get(b) || [])); return this.cache.get(b); }
   // 자리 → 화면 가로
-  xOf(slot, p) { return this.x0 + slot * this.bw + this.g * 1.5 + p / BAR * (this.bw - this.g * 1.9); }
-  glyph(k, x, y, col, s = 1) { const c = this.c; c.save(); c.translate(x, y); c.scale(this.g * s, this.g * s); c.fillStyle = col; c.fill(P[k]); c.restore(); }
-  // bars = [왼쪽 마디, 오른쪽 마디], on = 지금 치는 쪽
-  draw(bars, on, total) {
-    const { c, g, top, w, h, dpr } = this;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
-    c.fillStyle = '#fff6d6'; c.fillRect(this.x0 + on * this.bw, 0, this.bw, h);
+  xOf(slot, p) { return this.x0 + this.pad + (slot + p / BAR) * this.bw; }
+  lines(a, b) {
+    const { c, g, top } = this;
     c.strokeStyle = '#9a907d'; c.lineWidth = 1; c.beginPath();
-    for (let i = 0; i < 5; i++) { const y = Math.round(top + i * g) + .5; c.moveTo(4, y); c.lineTo(w - 6, y); }
+    for (let i = 0; i < 5; i++) { const y = Math.round(top + i * g) + .5; c.moveTo(a, y); c.lineTo(b, y); }
     c.stroke();
-    c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath();
-    for (const x of [4, this.x0 + this.bw, w - 6]) { c.moveTo(x, top); c.lineTo(x, top + 4 * g); }
-    c.stroke();
-    this.glyph('clef', 10, top + 2 * g, INK);
-    this.glyph('four', 10 + g * 1.9, top + g, INK); this.glyph('four', 10 + g * 1.9, top + 3 * g, INK);
-    bars.forEach((b, s) => { if (b >= 0 && b < total) this.bar(b, s); });
+  }
+  stick(x) { const { c, g, top } = this; c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath(); c.moveTo(x, top); c.lineTo(x, top + 4 * g); c.stroke(); }
+  glyph(k, x, y, col, s = 1) { const c = this.c; c.save(); c.translate(x, y); c.scale(this.g * s, this.g * s); c.fillStyle = col; c.fill(P[k]); c.restore(); }
+  // 한쪽 마디만 갈아 끼운다
+  show(slot, b, total) {
+    const { c, g, h, w } = this, x = this.x0 + slot * this.bw, e = slot ? w - 6 : x + this.bw;
+    this.at[slot] = b;
+    c.save(); c.beginPath(); c.rect(x + 1, 0, e - x, h); c.clip(); c.clearRect(x + 1, 0, e - x, h);
+    this.lines(x, e + 1); this.stick(e);
+    if (b >= 0 && b < total) this.bar(b, slot);
+    c.restore();
+    for (const n of this.by.get(b) || []) if (n.res && n.res !== 'miss') this.mark(n);
+  }
+  // 친 음은 뒤에 금빛, 놓친 음은 머리만 흐리게. 그 음만 덧그린다
+  mark(n) {
+    const slot = this.at.indexOf(Math.floor(n.pos / BAR));
+    if (slot < 0) return;
+    const { c, g, top } = this, x = this.xOf(slot, n.pos % BAR), y = top + PADS[n.pad].y * g;
+    if (n.res === 'miss') { this.head(n, x, y, '#cdc3ae'); return; }
+    c.globalCompositeOperation = 'destination-over'; c.fillStyle = n.res === 'perfect' ? GOLD : '#ffe08a'; c.beginPath(); c.arc(x, y, g * 1.02, 0, 7); c.fill(); c.globalCompositeOperation = 'source-over';
+  }
+  head(q, x, y, col) {
+    const { c, g } = this, d = PADS[q.pad], half = g * .59, r = g * .4;
+    this.glyph(q.open ? 'cx' : d.head, x - half, y, col);
+    if (d.head !== 'x' || q.open) return;
+    c.strokeStyle = col; c.lineWidth = g * .16; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x - r, y + r); c.lineTo(x + r, y - r); c.stroke(); c.lineCap = 'butt';
   }
   bar(b, slot) {
     const { c, g, top } = this, m = this.read(b), half = g * .59;
@@ -43,12 +64,9 @@ export class Score {
     for (const v of ['up', 'down']) for (const n of m[v]) {
       const x = this.xOf(slot, n.p), sx = v === 'up' ? x + half - .7 : x - half + .7, ys = n.notes.map(q => PADS[q.pad].y);
       for (const q of n.notes) {
-        const d = PADS[q.pad], hx = d.head === 'x';
-        const col = q.res === 'miss' ? '#cdc3ae' : this.col[q.pad];
-        if (q.res && q.res !== 'miss') { c.fillStyle = q.res === 'perfect' ? GOLD : '#ffe9a6'; c.beginPath(); c.arc(x, y(d.y), g * 1.02, 0, 7); c.fill(); }
+        const d = PADS[q.pad];
         if (d.y <= -1) { c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x - g * .95, y(-1)); c.lineTo(x + g * .95, y(-1)); c.stroke(); }
-        this.glyph(q.open ? 'cx' : d.head, x - half, y(d.y), col);
-        if (hx && !q.open) { c.strokeStyle = col; c.lineWidth = g * .16; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - g * .42, y(d.y) - g * .38); c.lineTo(x + g * .42, y(d.y) + g * .38); c.moveTo(x - g * .42, y(d.y) + g * .38); c.lineTo(x + g * .42, y(d.y) - g * .38); c.stroke(); c.lineCap = 'butt'; }
+        this.head(q, x, y(d.y), q.res === 'miss' ? '#cdc3ae' : this.col[q.pad]);
         if (n.len === 6 || n.len === 3) { c.fillStyle = INK; c.beginPath(); c.arc(x + g * 1.05, y(d.y % 1 ? d.y : d.y - .5), g * .17, 0, 7); c.fill(); }
       }
       c.strokeStyle = INK; c.lineWidth = Math.max(1.1, g * .13); c.beginPath();
