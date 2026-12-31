@@ -109,6 +109,7 @@ addEventListener('keydown', e => {
 const drum = new Edrum(tap, was => {
   got = null; met.clear();
   if (was && !drum.on) { if (state === 'play') pause(); else if (state === 'ready') go(back); tell('전자드럼 연결이 끊겼습니다', 4000); }
+  else if (!was && drum.on && state !== 'link') tell('전자드럼이 이어졌습니다');
   menu(); layout(); told();
 });
 const met = new Set(), once = new Once();
@@ -119,23 +120,39 @@ function tap(note, vel, t) {
   if (pad && once.pass(pad, t)) strike(pad, t, vel);
 }
 function point(pad) { opt.pads = assign(opt.pads, got.note, pad); Object.assign(got, { pad, set: true }); save(); kit.bump(pad); told(); }
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+const WHY = {
+  none: !isSecureContext ? ['받은 파일로는 이을 수 없습니다', '인터넷 주소로 열어 주세요']
+    : apple ? ['아이폰 사파리는 전자드럼을 못 받습니다', '블루투스용 브라우저 앱으로 열어야 합니다'] : ['이 브라우저는 전자드럼을 못 받습니다', '크롬으로 열어 주세요'],
+  denied: ['MIDI 허락이 막혀 있습니다', '주소창 왼쪽 단추에서 MIDI를 허용하고 다시 눌러 주세요'],
+  fail: ['전자드럼을 찾지 못했습니다', '브라우저를 껐다 켜고 다시 해 주세요'],
+  unpicked: ['아직 잇지 않았습니다', "전자드럼을 켜고 드럼 앱은 끄세요. 목록이 비었으면 '모두 보기'"],
+  other: ['전자드럼이 아닌 기기입니다', '다시 눌러 다른 것을 고르세요'],
+  far: ['이어지지 않았습니다', '전자드럼을 껐다 켜고, 드럼 앱을 끈 뒤 다시 누르세요'],
+};
+const STEP = { ask: ['잇는 중…', "브라우저가 물으면 '허용'을 눌러 주세요"], pick: ['전자드럼을 고르세요', '방금 뜬 목록에서 누르면 됩니다'], join: ['잇는 중…', '몇 초 걸립니다'], back: ['전자드럼 연결이 끊겼습니다', '전원을 켜면 저절로 다시 이어집니다'] };
 function told() {
   if (state !== 'link') return;
-  const ok = new Set([...met].map(n => padOf(n, opt.pads)));
+  const on = drum.on, ok = new Set([...met].map(n => padOf(n, opt.pads)));
   for (const k in kit.dom) kit.dom[k].classList.toggle('ok', ok.has(k));
-  const [a, b] = drum.why === 'none' ? ['이 브라우저는 전자드럼을 받지 못합니다', /iPhone|iPad|iPod/.test(navigator.userAgent) ? '아이폰은 안 됩니다. PC나 안드로이드의 크롬으로 열어 주세요' : '크롬으로 열어 주세요']
-    : drum.why === 'denied' ? ['MIDI 허락이 막혀 있습니다', '주소창 왼쪽 단추에서 MIDI를 허용하고 다시 눌러 주세요']
-    : drum.why ? ['전자드럼을 찾지 못했습니다', '브라우저를 껐다 켜고 다시 해 주세요']
-    : !drum.access ? ['잇는 중…', "브라우저가 물으면 '허용'을 눌러 주세요"]
-    : !drum.on ? ['전자드럼을 USB로 꽂아 주세요', '전원을 켜면 저절로 이어집니다']
+  const [a, b] = !on ? STEP[drum.step] || WHY[drum.why] || ['전자드럼을 USB로 꽂아 주세요', '전원을 켜면 저절로 이어집니다']
     : !got ? ['이어졌습니다', '북을 하나씩 쳐 보세요. 친 북이 화면에서 밝아집니다']
     : got.pad ? [PADS[got.pad].name, got.set ? '맞췄습니다. 다음 북을 쳐 보세요' : '다른 북이 밝아졌으면 화면에서 맞는 북을 누르세요']
     : got.note === PEDAL ? ['하이햇 페달', '게임에서는 쓰지 않습니다'] : ['처음 보는 북', '화면에서 어느 북인지 누르세요'];
   $('got').textContent = a; $('hint').textContent = b;
   $('num').textContent = got ? `${got.note}번 · 세기 ${Math.round(got.vel * 100)}` : drum.name;
   $('chip').style.background = got?.pad ? COL[got.pad] : '#cfc4aa'; $('own').checked = opt.own;
+  $('ownBox').hidden = $('reset').hidden = !on; $('usb').hidden = on || !navigator.requestMIDIAccess; $('air').hidden = on || !navigator.bluetooth; $('all').hidden = on || drum.why !== 'unpicked' || !!drum.step;
+  $('unlink').textContent = on ? '확인' : '닫기'; $('unlink').classList.toggle('go', on); $('air').classList.toggle('go', touch);
 }
-async function link() { if (state !== 'link') back = state; got = null; met.clear(); go('link'); snd.wake(); const asked = drum.open(); told(); await asked; told(); }
+async function reach(f) { const asked = f(); told(); await asked; told(); }
+// 폰은 선 없이 블루투스로, 컴퓨터는 USB로 먼저 잇는다
+function link() {
+  if (state !== 'link') back = state;
+  got = null; met.clear(); go('link'); snd.wake();
+  if (drum.on || drum.step) told(); else reach(() => touch && navigator.bluetooth ? drum.air() : drum.open());
+}
+$('usb').onclick = () => reach(() => drum.open()); $('air').onclick = () => reach(() => drum.air()); $('all').onclick = () => reach(() => drum.air(true));
 for (const b of document.querySelectorAll('.plug')) b.onclick = link;
 $('unlink').onclick = () => { go(back); menu(); };
 $('reset').onclick = () => { opt.pads = {}; save(); got = null; met.clear(); told(); };

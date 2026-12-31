@@ -4,7 +4,7 @@ import { BAR, LEVELS, PADS, barIn, barsOf, engrave, loadOf, mine, posAt, readNot
 import { drift, hit, newPlay, result, sweep } from '../src/judge.mjs';
 import { pack, shiftOf, unpack } from '../src/songfile.mjs';
 import { Stretch } from '../src/stretch.mjs';
-import { Once, PEDAL, TWICE, assign, padOf, struck } from '../src/midi.mjs';
+import { AirClock, Once, PEDAL, TWICE, assign, fromAir, padOf, struck } from '../src/midi.mjs';
 
 const chart = { title: '시험', bpm: 120, t0: .5, sections: [{ bar: 0, name: '앞' }, { bar: 1, name: '뒤' }],
   notes: [[0, 'ck'], [4, 'h'], [8, 'hs'], [12, 'h'], [14, 's'], [16, 'hk'], [20, 'hk'], [24, 'os'], [32, 'k'], [34, 's'], [36, '1'], [38, 'f']] };
@@ -104,4 +104,34 @@ test('전자드럼: 한 번 쳤는데 연거푸 울린 것은 한 번이고, 빠
   const o = new Once(), n = ts => ts.filter(t => o.pass('snare', t)).length;
   assert.equal(n([0, 6, 14]), 1); assert.equal(n([100, 150, 200, 250]), 4); // 150에서 32분음표 = 50ms
   assert.ok(o.pass('hat', 251)); assert.ok(TWICE < 50);
+});
+test('블루투스 묶음: 기기가 적은 시각과 신호를 풀고, 생략한 종류와 되돌아간 시각을 안다', () => {
+  const f = a => fromAir(Uint8Array.from(a)).map(m => [m.ms, ...m.data]);
+  assert.deepEqual(f([0x85, 0x8a, 0x99, 38, 100]), [[650, 0x99, 38, 100]]);
+  assert.deepEqual(f([0x85, 0x8a, 0x99, 38, 100, 0x8c, 42, 90, 36, 80]), [[650, 0x99, 38, 100], [652, 0x99, 42, 90], [652, 0x99, 36, 80]]);
+  assert.deepEqual(f([0x85, 0xff, 0x99, 38, 100, 0x82, 0x99, 42, 90]), [[767, 0x99, 38, 100], [770, 0x99, 42, 90]]);
+  assert.deepEqual(f([0xbf, 0xff, 0x99, 38, 100, 0x81, 0x89, 38, 0])[1], [1, 0x89, 38, 0]); // 8191 다음은 0
+});
+test('블루투스 묶음: 시계·음색·기기 설정이 끼어도 북 신호를 놓치지 않고, 빈 묶음에 넘어지지 않는다', () => {
+  const f = a => fromAir(Uint8Array.from(a)).map(m => m.data);
+  assert.deepEqual(f([0x80, 0x81, 0x99, 38, 100, 0x81, 0xf8, 0x82, 42, 90]), [[0x99, 38, 100], [0x99, 42, 90]]);
+  assert.deepEqual(f([0x80, 0x81, 0xc9, 5, 0x81, 0x99, 36, 70]), [[0xc9, 5], [0x99, 36, 70]]);
+  assert.deepEqual(f([0x80, 0x81, 0xf0, 1, 2, 3, 0x81, 0xf7, 0x82, 0x99, 36, 70]), [[0x99, 36, 70]]);
+  assert.deepEqual(f([0x80, 1, 2, 3, 0x81, 0xf7, 0x82, 0x99, 36, 70]), [[0x99, 36, 70]]); // 앞 묶음에서 이어진 설정
+  for (const a of [[], [0x80], [0x80, 0x81], [0x80, 0x81, 0x99], [0x80, 0x81, 0x99, 38]]) assert.deepEqual(f(a), []);
+});
+// 폰은 48.75ms마다 모아 받는다. 가끔은 다시 보내느라 더 늦는다
+function airHits(stamp, n = 200) {
+  let seed = 7, t = 1000; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, out = [];
+  for (let i = 0; i < n; i++) { t += [100, 200, 200, 400, 800][rnd() * 5 | 0] + rnd() * 20 - 10; const got = Math.ceil(t / 48.75) * 48.75 + 3 + rnd() * 3 + (i % 37 === 20 ? 150 : 0); out.push({ t, now: got, ms: stamp(t) }); }
+  return out;
+}
+test('블루투스 시각: 들쭉날쭉한 지연을 걷어 내 친 간격이 살아난다', () => {
+  const c = new AirClock(), off = airHits(t => Math.floor(t * 1.00005 + 5000) % 8192).map(h => ({ raw: h.now - h.t, fix: c.at(h.ms, h.now) - h.t })).slice(12);
+  const span = k => { const a = off.map(o => o[k]).sort((x, y) => x - y); return a[a.length * .95 | 0] - a[a.length * .05 | 0]; };
+  assert.ok(span('raw') > 40, '그대로 ' + span('raw')); assert.ok(span('fix') < 12, '고친 뒤 ' + span('fix'));
+  assert.ok(off.every(o => o.fix <= o.raw + 1e-9 && o.fix > -3 && o.fix < 40));
+});
+test('블루투스 시각: 시각을 적지 않거나 엉터리로 적는 기기면 받은 때를 그대로 쓴다', () => {
+  for (const stamp of [() => 0, t => t / 10 & 8191, t => t * 3 & 8191]) { const c = new AirClock(); for (const h of airHits(stamp)) assert.equal(c.at(h.ms, h.now), h.now); }
 });

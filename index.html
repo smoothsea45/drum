@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="stage">
@@ -53,8 +53,8 @@
 
     <section id="link" hidden>
       <i id="chip"></i><div class="got"><h2 id="got"></h2><p id="hint"></p></div><small id="num"></small>
-      <label>게임 북소리도<input id="own" type="checkbox"></label>
-      <div class="acts"><button id="reset">처음대로</button><button id="unlink" class="go">확인</button></div>
+      <label id="ownBox">게임 북소리도<input id="own" type="checkbox"></label>
+      <div class="acts"><button id="reset">처음대로</button><button id="all">모두 보기</button><button id="usb">USB</button><button id="air">블루투스</button><button id="unlink">확인</button></div>
     </section>
 
     <section id="end" hidden>
@@ -66,6 +66,6 @@
   <div id="note" role="status"></div>
 </div>
 <input id="file" type="file" hidden>
-<script type="module" src="src/app.js?v=5"></script>
+<script type="module" src="src/app.js?v=6"></script>
 </body>
 </html>
