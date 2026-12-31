@@ -5,6 +5,7 @@
 
 - 해 보기: https://smoothsea45.github.io/drum/
 - 실행: `python3 -m http.server` · 테스트: `node --test`
+- 전자드럼: USB로 꽂고 곡 이름 아래 '전자드럼 연결'. PC는 크롬·엣지, 안드로이드는 크롬·삼성 인터넷(OTG 젠더). 아이폰은 브라우저가 받지 못한다
 - PC 자판: 스페이스 킥 · F 스네어 · D 하이햇 · E 크래시 · Y U 탐 · J 플로어 · K 라이드 · Esc 멈춤
 
 ## 곡 파일

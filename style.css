@@ -27,8 +27,10 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 .kick span{transform:translateY(calc(var(--r1)*-.68))}
 #stage.on .kick span{opacity:0}
 #band{position:absolute;text-align:center;pointer-events:none;color:#3a352c;transform:translate(-50%,0);display:grid;justify-items:center}
-#combo{font-size:30px;line-height:32px;font-weight:900;font-variant-numeric:tabular-nums}
-#say{font-style:normal;font-weight:800;font-size:15px;line-height:18px;min-height:18px}
+#combo{font-size:2em;line-height:1.07;font-weight:900;font-variant-numeric:tabular-nums}
+#say{font-style:normal;font-weight:800;line-height:1.2;min-height:1.2em}
+/* 전자드럼을 잇는 동안: 아직 치지 않은 북은 어둡다 */
+.wire .p:not(.ok){filter:grayscale(.85) brightness(.5)}
 
 /* 위쪽: 치는 동안은 악보 한 줄, 나머지 때는 창 */
 #paper{position:absolute;border-radius:7px;background:var(--paper);box-shadow:0 3px 10px #0008;overflow:hidden;color:var(--ink)}
@@ -38,7 +40,7 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 #score{position:absolute;left:42px;top:0}
 #sheet .no{position:absolute;left:42px;top:2px;line-height:1;font-weight:800;color:#8b8069;letter-spacing:-.03em;pointer-events:none}
 #lit{position:absolute;left:0;top:0;bottom:0;background:#fff3c6;will-change:transform}
-.cur{position:absolute;left:0;top:0;bottom:0;width:22px;margin-left:-3px;background:linear-gradient(90deg,#c07f00 2px,#ffd34d88 2px,#ffd34d22);will-change:transform}
+.cur{--w:calc(var(--g)*.06 + 1.5px);position:absolute;left:0;top:0;bottom:0;width:calc(var(--g)*1.6 + 8px);margin-left:-3px;background:linear-gradient(90deg,#c07f00 var(--w),#ffd34d88 var(--w),#ffd34d22);will-change:transform}
 #sheet{position:relative;overflow:hidden}
 #pause{position:absolute;left:0;top:0;bottom:0;width:42px;background:#eadcb8;display:flex;gap:4px;align-items:center;justify-content:center;pointer-events:auto;z-index:1}
 #pause i{width:5px;height:16px;background:#3a342b;border-radius:1px}
@@ -58,13 +60,21 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 .full{width:46px;height:52px;border-radius:10px;background:#e6dcc5;display:grid;place-items:center;flex:none;padding:0!important}
 .full svg{width:22px;height:22px;fill:none;stroke:#3a342b;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #empty .full{margin-left:auto}
+#link{gap:16px}
+#chip{width:14px;height:52px;border-radius:7px;flex:none}
+.got{flex:1;min-width:0}
+#paper .got h2{font-size:clamp(19px,calc(var(--W)*.017),34px)}
+#paper .got p{font-size:clamp(13px,calc(var(--W)*.0105),21px)}
+#num{color:#8b8069;font-weight:600;font-size:12px;white-space:nowrap}
+#link label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;white-space:nowrap;min-height:44px}
+#own{width:24px;height:24px;accent-color:#c43d3f}
 #paper h1{font-size:26px;font-weight:900;letter-spacing:-.02em}
 #paper h2{font-size:19px;font-weight:900;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #paper p{font-size:13px;color:#6b6250;line-height:1.45}
 #empty{justify-content:space-between}
 .go{background:#c43d3f!important;color:#fff!important;font-weight:800;font-size:17px;border-radius:10px;padding:0 22px;height:52px;white-space:nowrap;flex:none}
 .go:disabled{background:#b9ae97!important}
-.link{background:none;text-decoration:underline;text-underline-offset:3px;color:#6b6250;font-size:12.5px;padding:7px 0}
+.link{background:none;text-decoration:underline;text-underline-offset:3px;color:#6b6250;font-size:12.5px;padding:7px 0;margin-right:12px;white-space:nowrap}
 .song{width:26%;min-width:0}
 .opts{flex:1;display:grid;gap:7px;min-width:0}
 .seg{display:flex;background:#e6dcc5;border-radius:9px;padding:3px;gap:3px}
@@ -80,7 +90,7 @@ button{border:0;cursor:pointer;touch-action:manipulation}
 .lag button{width:36px;height:32px;border-radius:8px;background:#e6dcc5;font-weight:800}
 .lag output{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
 .acts{display:flex;gap:8px;flex:none}
-.acts button:not(.go){height:52px;padding:0 14px;border-radius:10px;background:#e6dcc5;font-weight:700;font-size:15px}
+.acts button:not(.go),.side{height:52px;padding:0 14px;border-radius:10px;background:#e6dcc5;font-weight:700;font-size:15px}
 .mark{display:grid;justify-items:center;min-width:92px}
 .mark b{font-size:34px;line-height:38px;font-weight:900;font-variant-numeric:tabular-nums}
 .mark span{font-size:12px;font-weight:700;color:#a5622b}

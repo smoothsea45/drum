@@ -6,6 +6,8 @@ import { Sound } from './audio.js';
 import { Kit } from './kit.js';
 import { Score } from './score.js';
 import { SeekBar } from './seek.js';
+import { Edrum } from './edrum.js';
+import { Once, PEDAL, assign, padOf } from './midi.mjs';
 import { best, keepSong, lastSong, opt, save } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -26,42 +28,45 @@ function layout() {
   stage.style.setProperty('--W', W + 'px');
   Object.assign(stage.style, { width: W + 'px', height: H + 'px', transform: rot ? `translate(${vw}px,0) rotate(90deg)` : 'none' });
   const s = getComputedStyle(probe), px = k => parseFloat(s[k]) || 0, l = px('paddingLeft'), r = px('paddingRight'), t = px('paddingTop'), b = px('paddingBottom');
-  // 악보는 읽힐 만큼만, 나머지는 모두 북에 준다. 멈춤·결과 창은 북 위에 잠깐 덮인다
-  const strip = Math.round(Math.max(66, Math.min(98, H * .215))), ky = t + strip + 6;
+  // 악보는 읽힐 만큼만, 나머지는 모두 북에 준다. 멈춤·결과 창은 북 위에 잠깐 덮인다.
+  // 전자드럼으로 칠 때는 화면이 멀고 화면의 북을 만지지 않으니 악보를 크게 쓴다(음표끼리 붙지 않는 데까지)
+  const strip = Math.round(drum.on && !$('sheet').hidden ? Math.min(H * .36, (W - 110) * .24) : Math.max(66, Math.min(98, H * .215))), ky = t + strip + 6;
   Object.assign($('paper').style, { left: l + 4 + 'px', right: r + 4 + 'px', top: t + 3 + 'px' });
   $('sheet').style.height = strip + 'px';
   kit.layout(l * .5, ky, W - (l + r) * .5, H - ky - b * .3);
   const k = kit.at.kick;
-  Object.assign($('band').style, { left: k.x + 'px', top: k.y - k.r * .84 + 'px' });
+  Object.assign($('band').style, { left: k.x + 'px', top: k.y - k.r * .84 + 'px', fontSize: Math.max(15, k.r * .115) + 'px' });
   $('note').style.top = ky + 10 + 'px';
   const dpr = Math.min(2, devicePixelRatio || 1);
   fx.width = W * dpr; fx.height = H * dpr; fx.style.width = W + 'px'; fx.style.height = H + 'px';
-  score.layout(W - l - r - 8 - PAUSE, strip, dpr);
+  score.layout(W - l - r - 8 - PAUSE, strip, dpr); $('sheet').style.setProperty('--g', score.g + 'px');
   view = { rot, vw, W, H, dpr }; $('lit').style.width = score.bw + 'px';
   if (P) P.bar = -1;
-  if (!$('seek').hidden) { map.layout($('map').clientWidth, MAP, dpr); look(true); }
+  if (!$('seek').hidden) { map.layout($('map').clientWidth, MAP, dpr); look(true); } else if (state === 'ready') look(true);
 }
 const toStage = e => view.rot ? [e.clientY, view.vw - e.clientX] : [e.clientX, e.clientY];
 addEventListener('resize', layout);
 
 function go(s) {
   state = s;
-  stage.classList.toggle('on', s === 'play');
-  $('empty').hidden = s !== 'empty'; $('menu').hidden = s !== 'menu'; $('stop').hidden = s !== 'pause'; $('end').hidden = s !== 'end';
-  $('sheet').hidden = s === 'empty' || s === 'end'; $('seek').hidden = s !== 'menu' && s !== 'pause';
-  $('pause').ariaLabel = s === 'play' ? '멈춤' : '치기';
-  if (s !== 'play') { $('combo').textContent = ''; $('say').textContent = ''; }
+  stage.classList.toggle('on', s === 'play' || s === 'ready'); stage.classList.toggle('wire', s === 'link');
+  $('empty').hidden = s !== 'empty'; $('menu').hidden = s !== 'menu'; $('stop').hidden = s !== 'pause'; $('end').hidden = s !== 'end'; $('link').hidden = s !== 'link';
+  $('sheet').hidden = s === 'empty' || s === 'end' || s === 'link'; $('seek').hidden = s !== 'menu' && s !== 'pause';
+  $('pause').ariaLabel = s === 'play' || s === 'ready' ? '멈춤' : '치기';
+  if (s !== 'play') { $('combo').textContent = s === 'ready' ? '준비' : ''; $('say').textContent = s === 'ready' ? '북을 치면 시작' : ''; $('say').style.color = ''; }
   layout();
 }
 let hush = 0;
 function tell(text, ms = 2600) { $('note').textContent = text; $('note').classList.add('on'); clearTimeout(hush); hush = setTimeout(() => $('note').classList.remove('on'), ms); }
 
 /* ---------- 치기 ---------- */
-function strike(pad, perf) {
+// vel = 전자드럼으로 친 세기. 전자드럼은 제 소리를 내니 게임 소리는 켠 때만 겹친다
+function strike(pad, perf, vel) {
   snd.wake();
   const now = P && state === 'play' ? real(perf) : 0;
-  snd.hit(pad === 'hat' && now && nearOpen(now) ? 'open' : pad);
+  if (!vel || opt.own) snd.hit(pad === 'hat' && now && nearOpen(now) ? 'open' : pad, 0, vel ? .35 + .75 * vel : 1);
   kit.bump(pad);
+  if (state === 'ready') fire();
   let col = '#ffffff';
   if (now) {
     const r = hit(P.judge, pad, now);
@@ -83,7 +88,8 @@ const kitEl = $('kit');
 kitEl.addEventListener('pointerdown', e => {
   e.preventDefault();
   const [x, y] = toStage(e), pad = kit.find(x, y), now = performance.now(), t = e.timeStamp;
-  if (pad) strike(pad, t > now - 120 && t <= now ? t : now);
+  if (pad && state === 'link' && got) point(pad);
+  else if (pad) strike(pad, t > now - 120 && t <= now ? t : now);
 });
 kitEl.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 // 브라우저는 손가락을 뗄 때에야 소리를 켜게 해 준다
@@ -93,10 +99,53 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 const KEYS = { Space: 'kick', KeyB: 'kick', KeyF: 'snare', KeyG: 'snare', KeyD: 'hat', KeyS: 'hat', KeyE: 'crash', KeyR: 'crash', KeyY: 'tom1', KeyU: 'tom2', KeyJ: 'floor', KeyK: 'ride', KeyL: 'ride' };
 addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Escape' && state === 'play') { pause(); return; }
+  if (e.code === 'Escape' && (state === 'play' || state === 'ready')) { $('pause').click(); return; }
   const k = KEYS[e.code];
   if (k) { e.preventDefault(); strike(k, performance.now()); }
 });
+
+/* ---------- 전자드럼 ---------- */
+// 잇는 화면에서는 친 북이 화면에서 밝아진다. 다른 북이 밝아졌으면 맞는 북을 눌러 바로잡는다
+const drum = new Edrum(tap, was => {
+  got = null; met.clear();
+  if (was && !drum.on) { if (state === 'play') pause(); else if (state === 'ready') go(back); tell('전자드럼 연결이 끊겼습니다', 4000); }
+  menu(); layout(); told();
+});
+const met = new Set(), once = new Once();
+let got = null, back = 'empty', hold = null;
+function tap(note, vel, t) {
+  const pad = padOf(note, opt.pads);
+  if (state === 'link') { met.add(note); got = { note, vel, pad }; told(); }
+  if (pad && once.pass(pad, t)) strike(pad, t, vel);
+}
+function point(pad) { opt.pads = assign(opt.pads, got.note, pad); Object.assign(got, { pad, set: true }); save(); kit.bump(pad); told(); }
+function told() {
+  if (state !== 'link') return;
+  const ok = new Set([...met].map(n => padOf(n, opt.pads)));
+  for (const k in kit.dom) kit.dom[k].classList.toggle('ok', ok.has(k));
+  const [a, b] = drum.why === 'none' ? ['이 브라우저는 전자드럼을 받지 못합니다', /iPhone|iPad|iPod/.test(navigator.userAgent) ? '아이폰은 안 됩니다. PC나 안드로이드의 크롬으로 열어 주세요' : '크롬으로 열어 주세요']
+    : drum.why === 'denied' ? ['MIDI 허락이 막혀 있습니다', '주소창 왼쪽 단추에서 MIDI를 허용하고 다시 눌러 주세요']
+    : drum.why ? ['전자드럼을 찾지 못했습니다', '브라우저를 껐다 켜고 다시 해 주세요']
+    : !drum.access ? ['잇는 중…', "브라우저가 물으면 '허용'을 눌러 주세요"]
+    : !drum.on ? ['전자드럼을 USB로 꽂아 주세요', '전원을 켜면 저절로 이어집니다']
+    : !got ? ['이어졌습니다', '북을 하나씩 쳐 보세요. 친 북이 화면에서 밝아집니다']
+    : got.pad ? [PADS[got.pad].name, got.set ? '맞췄습니다. 다음 북을 쳐 보세요' : '다른 북이 밝아졌으면 화면에서 맞는 북을 누르세요']
+    : got.note === PEDAL ? ['하이햇 페달', '게임에서는 쓰지 않습니다'] : ['처음 보는 북', '화면에서 어느 북인지 누르세요'];
+  $('got').textContent = a; $('hint').textContent = b;
+  $('num').textContent = got ? `${got.note}번 · 세기 ${Math.round(got.vel * 100)}` : drum.name;
+  $('chip').style.background = got?.pad ? COL[got.pad] : '#cfc4aa'; $('own').checked = opt.own;
+}
+async function link() { if (state !== 'link') back = state; got = null; met.clear(); go('link'); snd.wake(); const asked = drum.open(); told(); await asked; told(); }
+for (const b of document.querySelectorAll('.plug')) b.onclick = link;
+$('unlink').onclick = () => { go(back); menu(); };
+$('reset').onclick = () => { opt.pads = {}; save(); got = null; met.clear(); told(); };
+$('own').onchange = e => { opt.own = e.target.checked; save(); };
+// 전자드럼으로 칠 때는 채를 들 틈을 준다: 북을 치면 세기 시작한다
+function launch(f) { if (!drum.on) { f(); return; } hold = f; back = state; go('ready'); }
+function fire() { const f = hold; hold = null; f?.(); }
+// 치는 동안 화면을 만지지 않아도 꺼지지 않게
+let lamp = null;
+async function awake(on) { const was = lamp; lamp = on ? navigator.wakeLock?.request('screen').catch(() => null) : null; (await was)?.release(); }
 
 /* ---------- 한 판 ---------- */
 // 곡 시각을 빠르기로 나눈 '실제 초'. 판정과 안내가 모두 이 시각을 쓴다
@@ -114,7 +163,7 @@ function begin(bar, keep) {
   Object.assign($('prog').firstChild.style, { left: bar / bars * 100 + '%', width: span / bars * 100 + '%' });
   snd.lag = opt.lag / 1000;
   P.halt = snd.play(buffer, from, rate, at, span * BAR / BEAT * beat);
-  go('play');
+  go('play'); awake(true);
 }
 // 칠 음을 적는다. 되풀이할 때는 한 바퀴씩 뒤에 이어 적는다
 function lay() {
@@ -158,17 +207,17 @@ function tune() {
 const barNow = () => Math.max(P.from, Math.min(song.bars - 1, Math.floor(posAt(song.chart, P.stopAt * P.rate) / BAR)));
 function pause() {
   if (state !== 'play') return;
-  P.halt(); P.stopAt = real(); tune();
+  P.halt(); P.stopAt = real(); tune(); awake(false);
   sel.bar = P.span ? P.from : barNow(); sel.loop = P.span; P.key = key();
   menu(); go('pause');
 }
 // 멈춘 그대로면 치던 판을 잇고, 옮겼거나 되풀이하던 중이면 그 자리에서 새로 시작한다
 const key = () => [sel.bar, sel.loop, opt.speed].join(), moved = () => state !== 'pause' || P.key !== key();
-function resume() { begin(sel.bar, moved() || P.span ? null : P.judge); }
+function resume() { const keep = moved() || P.span ? null : P.judge; launch(() => begin(sel.bar, keep)); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 function finish() {
-  P.halt(); sweep(P.judge, Infinity);
+  P.halt(); sweep(P.judge, Infinity); awake(false);
   const r = result(P.judge), key = `${song.chart.title}|${opt.level}|${opt.speed}`, whole = P.bar0 === 0 && !P.span, pc = Math.round(r.acc * 100);
   const top = whole && r.acc > 0 && pc > (best[key] || 0);
   if (top) best[key] = pc;
@@ -282,6 +331,7 @@ function menu() {
   seg($('levels'), LEVELS.map((l, i) => { const b = best[`${chart.title}|${i}|${opt.speed}`]; return `${i + 1} ${l.name}${b ? `<small>${b}%</small>` : ''}`; }), () => opt.level, i => { opt.level = i; });
   seg($('speeds'), SPEEDS.map(s => s === 1 ? '원래 빠르기' : Math.round(s * 100) + '%'), () => opt.speed, i => { opt.speed = i; });
   map.set(loadOf(song.notes.filter(n => mine(opt.level, n)), song.bars), song.parts); $('spd').textContent = '빠르기 ' + Math.round(sp * 100) + '%';
+  for (const b of document.querySelectorAll('#menu .plug')) b.textContent = drum.on ? '전자드럼 ✓' : '전자드럼 연결';
   $('vSong').value = opt.song; $('vKit').value = opt.kit; $('guide').checked = opt.guide; $('fill').checked = opt.fill; $('lag').textContent = opt.lag + 'ms';
   snd.song.gain.value = opt.song / 100; snd.kit.gain.value = opt.kit / 100; snd.lag = opt.lag / 1000;
 }
@@ -318,7 +368,7 @@ for (const b of document.querySelectorAll('.full')) b.onclick = async () => {
   if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
   if (!await full()) tell(/iPhone|iPod/.test(navigator.userAgent) ? "아이폰은 '홈 화면에 추가'로 열어야 전체화면이 됩니다" : '여기서는 전체화면이 안 됩니다. 크롬으로 열어 주세요', 4500);
 };
-async function start(bar) { snd.wake(); if (touch) await full(); begin(bar); }
+async function start(bar) { snd.wake(); if (touch) await full(); sel.bar = bar; launch(() => begin(bar)); }
 // 곡 화면으로. 연습하던 자리가 있으면 남겨 둔다: 단계를 바꿔 같은 데를 다시 칠 수 있게
 function home() {
   if (!P || state !== 'pause' || !moved()) Object.assign(sel, { bar: P?.bar0 || 0, loop: P?.span || 0 });
@@ -329,7 +379,7 @@ $('start').onclick = () => start(sel.bar);
 $('retry').onclick = () => start(P.bar0);
 $('again').onclick = () => { sel.loop = 0; start(0); };
 $('resume').onclick = carry;
-$('pause').onclick = () => state === 'play' ? pause() : state === 'pause' ? carry() : start(sel.bar);
+$('pause').onclick = () => state === 'play' ? pause() : state === 'ready' ? go(back) : state === 'pause' ? carry() : start(sel.bar);
 $('quit').onclick = $('home').onclick = home;
 $('next').onclick = () => { if (opt.level < 3) opt.level++; else opt.speed = Math.min(3, opt.speed + 1); save(); start(P.bar0); };
 $('vSong').oninput = e => { opt.song = +e.target.value; snd.song.gain.value = opt.song / 100; save(); };
@@ -341,4 +391,5 @@ for (const b of document.querySelectorAll('[data-lag]')) b.onclick = e => { e.pr
 go('empty'); snd.kit.gain.value = opt.kit / 100; requestAnimationFrame(frame);
 snd.load('assets/snd/').catch(e => tell(e.message, 6000));
 lastSong().then(b => b && take(b, false)).catch(() => {});
-window.__drum = { sel, map, score, get state() { return state; }, get P() { return P; }, get song() { return song; }, snd, kit, opt, take, begin, real, strike };
+drum.again();
+window.__drum = { sel, map, score, get state() { return state; }, get P() { return P; }, get song() { return song; }, snd, kit, opt, drum, take, begin, real, strike };

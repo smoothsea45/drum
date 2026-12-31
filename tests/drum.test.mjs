@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAR, LEVELS, barIn, barsOf, engrave, loadOf, mine, posAt, readNotes, sectionsOf, tails, timeOf } from '../src/chart.mjs';
+import { BAR, LEVELS, PADS, barIn, barsOf, engrave, loadOf, mine, posAt, readNotes, sectionsOf, tails, timeOf } from '../src/chart.mjs';
 import { drift, hit, newPlay, result, sweep } from '../src/judge.mjs';
 import { pack, shiftOf, unpack } from '../src/songfile.mjs';
 import { Stretch } from '../src/stretch.mjs';
+import { Once, PEDAL, TWICE, assign, padOf, struck } from '../src/midi.mjs';
 
 const chart = { title: '시험', bpm: 120, t0: .5, sections: [{ bar: 0, name: '앞' }, { bar: 1, name: '뒤' }],
   notes: [[0, 'ck'], [4, 'h'], [8, 'hs'], [12, 'h'], [14, 's'], [16, 'hk'], [20, 'hk'], [24, 'os'], [32, 'k'], [34, 's'], [36, '1'], [38, 'f']] };
@@ -86,4 +87,21 @@ test('어려운 정도: 잘게 치고, 손이 건너가고, 함께 칠수록 크
 test('되풀이: 이어진 번호가 실제 마디로 돌아온다', () => {
   assert.deepEqual([87, 88, 89, 90, 91].map(v => barIn(v, 87, 2)), [87, 88, 87, 88, 87]);
   assert.equal(barIn(120, 87, 0), 120);
+});
+test('전자드럼: 북을 친 신호만 고르고, 표준 번호는 여덟 북을 모두 안다', () => {
+  assert.deepEqual(struck([0x99, 38, 127]), { note: 38, vel: 1 }); assert.equal(struck([0x90, 36, 64]).note, 36);
+  for (const d of [[0x89, 38, 64], [0x99, 38, 0], [0xb9, 4, 90], [0xf8], [0xfe]]) assert.equal(struck(d), null);
+  const all = new Set(Array.from({ length: 128 }, (_, n) => padOf(n)).filter(Boolean));
+  assert.deepEqual([...all].sort(), Object.keys(PADS).sort());
+  assert.equal(padOf(PEDAL), null); assert.equal(padOf(60), null);
+});
+test('전자드럼: 짚어 준 북이 표준을 이기고, 표준대로 되돌리면 적은 것이 사라진다', () => {
+  const a = assign({}, 60, 'tom2'), b = assign(a, 38, 'hat');
+  assert.equal(padOf(60, b), 'tom2'); assert.equal(padOf(38, b), 'hat'); assert.equal(padOf(36, b), 'kick');
+  assert.deepEqual(assign(b, 38, 'snare'), { 60: 'tom2' }); assert.deepEqual(a, { 60: 'tom2' });
+});
+test('전자드럼: 한 번 쳤는데 연거푸 울린 것은 한 번이고, 빠른 연타는 모두 센다', () => {
+  const o = new Once(), n = ts => ts.filter(t => o.pass('snare', t)).length;
+  assert.equal(n([0, 6, 14]), 1); assert.equal(n([100, 150, 200, 250]), 4); // 150에서 32분음표 = 50ms
+  assert.ok(o.pass('hat', 251)); assert.ok(TWICE < 50);
 });

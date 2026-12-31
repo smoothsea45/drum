@@ -19,7 +19,7 @@ export class Score {
     this.glyph('clef', 9, top + 2 * g, INK); this.glyph('four', 9 + g * 1.7, top + g, INK); this.glyph('four', 9 + g * 1.7, top + 3 * g, INK);
     this.at = [-1, -1];
     // 마디 번호는 앞마디의 마지막 꼬리와 뒷마디의 첫 기둥 사이 빈 데에 온다
-    this.no.forEach((b, i) => { b.textContent = ''; b.style.fontSize = Math.min(11, g * 1.1) + 'px'; b.style.transform = `translateX(${this.x0 + this.pad + g * .59 + (i - 1 / 32) * this.bw}px) translateX(-50%)`; });
+    this.no.forEach((b, i) => { b.textContent = ''; b.style.fontSize = Math.min(Math.max(11, g * .55), g * 1.1) + 'px'; b.style.transform = `translateX(${this.x0 + this.pad + g * .59 + (i - 1 / 32) * this.bw}px) translateX(-50%)`; });
   }
   set(notes) { this.cache.clear(); this.by = new Map(); this.add(notes); }
   add(notes) {

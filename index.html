@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="stage">
@@ -33,11 +33,11 @@
 
     <section id="empty">
       <div><h1>드럼</h1><p>아래 드럼을 바로 두드려 볼 수 있습니다.</p></div>
-      <button class="full" aria-label="전체화면"><svg viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button><button id="pick" class="go">곡 파일 넣기</button>
+      <button class="full" aria-label="전체화면"><svg viewBox="0 0 20 20"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button><button class="plug side">전자드럼</button><button id="pick" class="go">곡 파일 넣기</button>
     </section>
 
     <section id="menu" hidden>
-      <div class="song"><h2 id="title"></h2><p id="info"></p><button id="swap" class="link">다른 곡 파일</button></div>
+      <div class="song"><h2 id="title"></h2><p id="info"></p><button id="swap" class="link">다른 곡</button><button class="plug link"></button></div>
       <div class="opts">
         <div class="seg" id="levels" role="group" aria-label="단계"></div>
         <div class="seg small" id="speeds" role="group" aria-label="빠르기"></div>
@@ -51,6 +51,12 @@
       <div class="acts"><button id="spd"></button><button id="quit">그만</button><button id="again">처음부터</button><button id="resume" class="go">계속</button></div>
     </section>
 
+    <section id="link" hidden>
+      <i id="chip"></i><div class="got"><h2 id="got"></h2><p id="hint"></p></div><small id="num"></small>
+      <label>게임 북소리도<input id="own" type="checkbox"></label>
+      <div class="acts"><button id="reset">처음대로</button><button id="unlink" class="go">확인</button></div>
+    </section>
+
     <section id="end" hidden>
       <div class="mark"><b id="acc"></b><span id="best"></span></div>
       <p id="sum"></p>
@@ -60,6 +66,6 @@
   <div id="note" role="status"></div>
 </div>
 <input id="file" type="file" hidden>
-<script type="module" src="src/app.js?v=4"></script>
+<script type="module" src="src/app.js?v=5"></script>
 </body>
 </html>
